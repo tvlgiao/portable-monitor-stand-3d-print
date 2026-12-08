@@ -1,9 +1,8 @@
-"""Simplest kickstand: 2 printed parts + 1 bolt.
+"""Simple kickstand: 3 printed parts, 2 bolts.
 
-VESA X plate with two ears on its back, a flat leg clamped between the ears, one M6 bolt
-straight through ears and leg. Tighten the wing nut = leg holds its angle (friction);
-loosen = fold. Portrait / landscape: unscrew the 4 VESA screws and remount the plate 90 deg
-(the X plate is symmetric).
+VESA X plate; a disc with two ears bolted to its centre with one M8 (captive nut in the plate)
+so the ears + leg rotate 360 deg on friction; a flat leg clamped between the ears by one M6
+bolt with a wing nut. Tighten the wing nut = leg holds its angle; loosen = fold.
 
 Run headless:
   /Applications/Blender.app/Contents/MacOS/Blender -b --python simple.py
@@ -22,12 +21,14 @@ bs.OUT = OUT
 
 # ---------------- parameters (mm, kg) ----------------
 # mount frame: origin = VESA centre on the monitor back, +y away from the monitor, +z up the monitor
-BODY_T, BODY_R = 6, 24                # centre hub under the ears
+BODY_R = 24                           # hub / rotating disc radius
+HUB_T, NUT8_D = 9, 6.8                # VESA hub thickness, captive M8 nut pocket depth (monitor side)
+DISC_T, BUTTON_H = 7, 4.6             # rotating ear disc thickness, M8 button-head counterbore depth
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T, HEAD_R = 20, 10, 12     # leg: width between the ears, thickness, round head radius
 EAR_T, EAR_GAP = 6, 0.3               # ear thickness, clearance each side of the leg head
 AXIS_Z = 0                            # tilt axis at the VESA centre (ears in the middle)
-AXIS_Y = BODY_T + HEAD_R + 1.5        # tilt axis behind the monitor
+AXIS_Y = HUB_T + DISC_T + HEAD_R + 1.5   # tilt axis behind the monitor (leg head clears the M8 head)
 LEG_L = 185                           # tilt axis -> desk contact
 BOLT_D = 6.4                          # M6 clearance
 ALPHAS = range(30, 115, 5)            # leg angle from the monitor plane (stepless in use)
@@ -55,11 +56,8 @@ def ring_pts(cy, cz, r, xs, n=48):
 
 
 def make_plate():
-    """VESA X plate + centre body + two ears, in the mount frame (front face y=0)."""
-    body = hull([(BODY_R * math.cos(a), y, BODY_R * math.sin(a))
-                 for a in (2 * math.pi * k / 48 for k in range(48)) for y in (0, BODY_T)] +
-                [(EAR_OUT * math.cos(a), y, AXIS_Z + EAR_OUT * math.sin(a))
-                 for a in (2 * math.pi * k / 48 for k in range(48)) for y in (0, BODY_T)], "plate")
+    """VESA X plate + hub with a captive M8 nut (pocket opens on the monitor side), mount frame."""
+    body = cyl(2 * BODY_R, HUB_T, (0, HUB_T / 2, 0), "y", name="plate")
     R = 50 * math.sqrt(2)
     for ang in (45, -45):
         u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
@@ -67,19 +65,30 @@ def make_plate():
                 e * R * u[1] + ARM_W / 2 * math.sin(2 * math.pi * k / 32))
                for e in (-1, 1) for k in range(32) for yy in (0, ARM_T)]
         union(body, hull(pts, "arm"))
-    for sx in (-1, 1):                                               # ears: D shape, plate -> axis
-        xs = (sx * EAR_IN, sx * EAR_OUT)
-        pts = ring_pts(AXIS_Y, AXIS_Z, HEAD_R, xs)
-        pts += [(x, BODY_T - 0.5, AXIS_Z + dz) for x in xs for dz in (-HEAD_R - 4, HEAD_R + 4)]
-        union(body, hull(pts, "ear"))
     for s in (37.5, 50):
         for i in (-1, 1):
             for j in (-1, 1):
                 cut(body, cyl(4.5, 30, (i * s, 0, j * s), "y"))
                 cut(body, cyl(8.5, 4, (i * s, ARM_T, j * s), "y"))   # M4 head counterbore 2 mm (back)
-    cut(body, cyl(BOLT_D, 2 * EAR_OUT + 10, (0, AXIS_Y, AXIS_Z), "x"))
-    cut(body, hexp(bs.M6_AF, 6, (-EAR_OUT, AXIS_Y, AXIS_Z), "x"))   # M6 head pocket 3 mm, left ear
+    cut(body, cyl(8.5, 40, (0, 0, 0), "y"))                          # M8 rotation bolt
+    cut(body, hexp(bs.M8_AF, 2 * NUT8_D, (0, 0, 0), "y"))            # captive M8 nut, NUT8_D deep from the front
     return heal(body)
+
+
+def make_ears():
+    """Rotating bracket: disc on the hub's back + two ears at the centre, mount frame."""
+    y0, y1 = HUB_T, HUB_T + DISC_T
+    br = cyl(2 * BODY_R, DISC_T, (0, (y0 + y1) / 2, 0), "y", name="ears")
+    for sx in (-1, 1):                                               # ears: D shape, disc -> tilt axis
+        xs = (sx * EAR_IN, sx * EAR_OUT)
+        pts = ring_pts(AXIS_Y, AXIS_Z, HEAD_R, xs)
+        pts += [(x, y1 - 0.5, AXIS_Z + dz) for x in xs for dz in (-HEAD_R - 4, HEAD_R + 4)]
+        union(br, hull(pts, "ear"))
+    cut(br, cyl(8.5, 40, (0, y0, 0), "y"))                           # M8 rotation bolt
+    cut(br, cyl(15, 2 * BUTTON_H, (0, y1, 0), "y"))                  # button-head counterbore, flush
+    cut(br, cyl(BOLT_D, 2 * EAR_OUT + 10, (0, AXIS_Y, AXIS_Z), "x"))
+    cut(br, hexp(bs.M6_AF, 6, (-EAR_OUT, AXIS_Y, AXIS_Z), "x"))     # M6 head pocket 3 mm, left ear
+    return heal(br)
 
 
 def make_leg():
@@ -120,6 +129,7 @@ def place(parts, alpha, orient):
     out = {
         "monitor": xform(box2(-w / 2, w / 2, -MON_T, 0, 0, hgt), W),
         "plate": dup(parts["plate"], mount),
+        "ears": dup(parts["ears"], mount),
         "leg": dup(parts["leg"], axis @ ROT_X(alpha)),
         "foot": dup(parts["foot"], axis @ ROT_X(alpha) @ T((0, 0, -(LEG_L - LEG_T / 2)))),
     }
@@ -153,14 +163,14 @@ def analyse(parts):
             th, mv = place(parts, alpha, orient)
             if not (THETA_OK[0] <= th <= THETA_OK[1]):
                 clear(mv.values()); continue
-            hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("plate", "monitor")}
+            hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("plate", "ears", "monitor")}
             if max(hits.values()) > 1.0:
                 print(f"{orient:9s} leg {alpha:3d} deg -> blocked {hits}")
                 clear(mv.values()); continue
             foot = min(v.co.z for v in mv["foot"].data.vertices)
             mon_low = min(v.co.z for v in mv["monitor"].data.vertices)
             items = [(MON_KG, mass_props(mv["monitor"])[1])]
-            for k in ("plate", "leg"):
+            for k in ("plate", "ears", "leg"):
                 v, c = mass_props(mv[k]); items.append((v * bs.DENSITY * bs.FILL, c))
             M = sum(m for m, _ in items)
             com = sum((c * m for m, c in items), Vector()) / M
@@ -206,7 +216,7 @@ def render(parts, shots):
     cam_d = bpy.data.cameras.new("cam"); cam_d.clip_end = 10000
     cam = bpy.data.objects.new("cam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
     desk = box2(-400, 400, -400, 500, -4, 0, "desk"); desk.color = (0.75, 0.72, 0.66, 1)
-    cols = {"monitor": (0.08, 0.08, 0.08, 1), "plate": (0.95, 0.55, 0.15, 1),
+    cols = {"monitor": (0.08, 0.08, 0.08, 1), "plate": (0.95, 0.55, 0.15, 1), "ears": (0.25, 0.7, 0.4, 1),
             "leg": (0.2, 0.45, 0.8, 1), "foot": (0.2, 0.45, 0.8, 1)}
     for fname, alpha, orient, loc, target, ortho in shots:
         _, mv = place(parts, alpha, orient)
@@ -222,10 +232,13 @@ def render(parts, shots):
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    parts = {"plate": make_plate(), "leg": make_leg(), "foot": make_foot()}
+    parts = {"plate": make_plate(), "ears": make_ears(), "leg": make_leg(), "foot": make_foot()}
     print("\n=== print parts ===")
-    b = bs.drop_to_bed(dup(parts["plate"], ROT_X(90))); bs.export(b, "1_vesa_plate_ears"); clear([b])
-    b = bs.drop_to_bed(dup(parts["leg"], ROT_Y(-90))); bs.export(b, "2_leg"); clear([b])
+    b = bs.drop_to_bed(dup(parts["plate"], ROT_X(90))); bs.export(b, "1_vesa_plate"); clear([b])
+    b = bs.drop_to_bed(dup(parts["ears"], ROT_X(90))); bs.export(b, "2_ear_bracket"); clear([b])
+    b = bs.drop_to_bed(dup(parts["leg"], ROT_Y(-90))); bs.export(b, "3_leg"); clear([b])
+    print(f"M8 button head: thread from the counterbore floor to the monitor face = {HUB_T + DISC_T - BUTTON_H:.1f} mm "
+          f"-> use M8x10 (ends {HUB_T + DISC_T - BUTTON_H - 10:.1f} mm short of the monitor, {10 - (HUB_T + DISC_T - BUTTON_H - NUT8_D):.1f} mm in the nut)")
     for o in parts.values(): o.hide_render = True
     good = analyse(parts)
     land = [g for g in good if g[0] == "landscape"]
