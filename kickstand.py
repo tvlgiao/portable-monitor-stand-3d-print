@@ -22,13 +22,13 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kickstand")
 bs.OUT = OUT                          # build_stand.export() writes to OUT/stl
 
 # ---------------- parameters (mm, kg) ----------------
-HP_T, HP_Z, HP_D = 6, 20, 56          # hinge disc thickness, web half height, disc diameter
-HUB_D, HUB_T = 52, 9                  # VESA spider: hub disc (bears the hinge, holds the M8 head)
+HP_T, HP_Z, HP_D = 6, 12, 44          # hinge disc thickness, web half height, disc diameter
+HUB_D, HUB_T = 44, 9                  # VESA spider: hub disc (bears the hinge, holds the M8 head)
 ARM_W, ARM_T = 13, 5                  # VESA spider arms (both 75 and 100 holes lie on the diagonals)
 bs.PLATE_T = HUB_T
 bs.CHEEK_T = 7
 bs.KNOB6_D, bs.KNOB6_H = 30, 10
-AXIS_Y, AXIS_Z = 30, 40               # tilt axis behind / above the VESA centre (hinge frame)
+AXIS_Y, AXIS_Z = 17, 45               # tilt axis behind / above the VESA centre (hinge frame)
 LEG_W, LEG_T, HEAD_R = 20, 10, 20
 LEG_RAIL = 4.5                        # rail width either side of the lightening window
 LEG_L = 200                           # tilt axis -> desk contact
@@ -214,6 +214,9 @@ def analyse(parts):
             mon_low = min(v.co.z for v in mv["monitor"].data.vertices)
             hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("hinge", "plate", "knob8", "monitor")}
             hits["hinge/knob6"] = round(overlap(mv["hinge"], mv["knob6"]), 1)
+            if max(hits.values()) > 1.0:                  # leg runs into the hub/knob at this step
+                print(f"{orient:9s} leg {alpha:2d} deg -> blocked {hits}")
+                clear(mv.values()); continue
             items = [(MON_KG, mass_props(mv["monitor"])[1])]
             for k in ("plate", "hinge", "knob8", "leg", "knob6") + (("foot",) if FOOT_BAR else ()):
                 v, c = mass_props(mv[k]); items.append((v * bs.DENSITY * bs.FILL, c))

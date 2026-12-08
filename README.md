@@ -6,7 +6,7 @@ preview renders, a collision check and a tip-over analysis.
 
 | Variant | Folder | What it is |
 |---|---|---|
-| **Kickstand** (recommended) | [`kickstand/`](kickstand/) | Base-less: the monitor's bottom edge rests on the desk, one leg props it up. 5° tilt steps (72-tooth Hirth lock), free rotation. 5 parts, ~91 g. |
+| **Kickstand** (recommended) | [`kickstand/`](kickstand/) | Base-less: the monitor's bottom edge rests on the desk, one leg props it up. 5° tilt steps (72-tooth Hirth lock), free rotation. 5 parts, ~83 g. |
 | Base stand | [`base/`](base/) | Weighted base + upright, 10° tilt steps, 0/90/180/270° rotation detents. |
 | Compact | [`compact/`](compact/) | 2-part socket version (fixed angles). Kept for reference. |
 
