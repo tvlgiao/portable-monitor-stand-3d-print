@@ -6,7 +6,7 @@ preview renders, a collision check and a tip-over analysis.
 
 | Variant | Folder | What it is |
 |---|---|---|
-| **Simple** (recommended) | [`simple/`](simple/) | 3 printed parts, 2 bolts: VESA X plate, an ear bracket on one M8 bolt that rotates 360°, a flat leg clamped between the ears by one M6 wing-nut bolt (stepless tilt). ~62 g. |
+| **Simple** (recommended) | [`simple/`](simple/) | 3 printed parts, 2 bolts: VESA X plate, an ear bracket that rotates 360° on one M6 bolt into a captive nyloc (constant friction), a flat leg clamped between the ears by one M6 wing-nut bolt (stepless tilt). ~64 g. |
 | Kickstand | [`kickstand/`](kickstand/) | Base-less: the monitor's bottom edge rests on the desk, one leg props it up. 5° tilt steps (72-tooth Hirth lock), free rotation. 5 parts, ~79 g. |
 | Base stand | [`base/`](base/) | Weighted base + upright, 10° tilt steps, 0/90/180/270° rotation detents. |
 | Compact | [`compact/`](compact/) | 2-part socket version (fixed angles). Kept for reference. |

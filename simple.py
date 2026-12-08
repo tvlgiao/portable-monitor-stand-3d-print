@@ -1,6 +1,6 @@
 """Simple kickstand: 3 printed parts, 2 bolts.
 
-VESA X plate; a disc with two ears bolted to its centre with one M8 (captive nut in the plate)
+VESA X plate; a disc with two ears bolted to its centre with one M6 (captive nyloc in the plate)
 so the ears + leg rotate 360 deg on friction; a flat leg clamped between the ears by one M6
 bolt with a wing nut. Tighten the wing nut = leg holds its angle; loosen = fold.
 
@@ -22,13 +22,19 @@ bs.OUT = OUT
 # ---------------- parameters (mm, kg) ----------------
 # mount frame: origin = VESA centre on the monitor back, +y away from the monitor, +z up the monitor
 BODY_R = 24                           # hub / rotating disc radius
-HUB_T, NUT8_D = 9, 6.8                # VESA hub thickness, captive M8 nut pocket depth (monitor side)
-DISC_T, BUTTON_H = 7, 4.6             # rotating ear disc thickness, M8 button-head counterbore depth
+# rotation joint: M6 button head (+ flat + wave washer) in the ear disc -> captive M6 nyloc in the hub.
+# The nut cannot turn (hex pocket) and the head side drags far less than the big disc face, so the
+# bolt stays put while the disc slips on the hub: the preload does not wind up or back off.
+HUB_T, SKIN_T = 10, 1.5               # VESA hub thickness; solid skin on the monitor side
+NYLOC_H, NUT6_AF = 6.0, 10.3          # M6 nyloc (DIN 985) height, hex pocket across flats
+DISC_T, CB_D, CB_DIA = 8, 6, 13       # ear disc thickness, counterbore depth / dia for head + washers
+HEAD_H, WASHER_T, WAVE_T = 3.3, 1.6, 1.0   # ISO 7380 M6 head, ISO 7089 washer, DIN 137B wave (compressed)
+ROT_HOLD_NM = 1.5                     # target rotation friction: turns by hand, does not creep
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T, HEAD_R = 20, 10, 12     # leg: width between the ears, thickness, round head radius
 EAR_T, EAR_GAP = 6, 0.3               # ear thickness, clearance each side of the leg head
 AXIS_Z = 0                            # tilt axis at the VESA centre (ears in the middle)
-AXIS_Y = HUB_T + DISC_T + HEAD_R + 1.5   # tilt axis behind the monitor (leg head clears the M8 head)
+AXIS_Y = HUB_T + DISC_T + HEAD_R + 1.5   # tilt axis behind the monitor (leg head clears the M6 head)
 LEG_L = 185                           # tilt axis -> desk contact
 BOLT_D = 6.4                          # M6 clearance
 ALPHAS = range(30, 115, 5)            # leg angle from the monitor plane (stepless in use)
@@ -56,7 +62,7 @@ def ring_pts(cy, cz, r, xs, n=48):
 
 
 def make_plate():
-    """VESA X plate + hub with a captive M8 nut (pocket opens on the monitor side), mount frame."""
+    """VESA X plate + hub with a captive M6 nyloc (pocket opens to the back, solid skin on the monitor side)."""
     body = cyl(2 * BODY_R, HUB_T, (0, HUB_T / 2, 0), "y", name="plate")
     R = 50 * math.sqrt(2)
     for ang in (45, -45):
@@ -70,8 +76,8 @@ def make_plate():
             for j in (-1, 1):
                 cut(body, cyl(4.5, 30, (i * s, 0, j * s), "y"))
                 cut(body, cyl(8.5, 4, (i * s, ARM_T, j * s), "y"))   # M4 head counterbore 2 mm (back)
-    cut(body, cyl(8.5, 40, (0, 0, 0), "y"))                          # M8 rotation bolt
-    cut(body, hexp(bs.M8_AF, 2 * NUT8_D, (0, 0, 0), "y"))            # captive M8 nut, NUT8_D deep from the front
+    cut(body, cyl(6.5, HUB_T - SKIN_T + 1, (0, SKIN_T + (HUB_T - SKIN_T + 1) / 2, 0), "y"))   # bolt bore, blind at the skin
+    cut(body, hexp(NUT6_AF, 2 * NYLOC_H + 0.4, (0, HUB_T, 0), "y"))  # captive nyloc, pocket opens to the back
     return heal(body)
 
 
@@ -84,8 +90,8 @@ def make_ears():
         pts = ring_pts(AXIS_Y, AXIS_Z, HEAD_R, xs)
         pts += [(x, y1 - 0.5, AXIS_Z + dz) for x in xs for dz in (-HEAD_R - 4, HEAD_R + 4)]
         union(br, hull(pts, "ear"))
-    cut(br, cyl(8.5, 40, (0, y0, 0), "y"))                           # M8 rotation bolt
-    cut(br, cyl(15, 2 * BUTTON_H, (0, y1, 0), "y"))                  # button-head counterbore, flush
+    cut(br, cyl(6.5, 40, (0, y0, 0), "y"))                           # M6 rotation bolt
+    cut(br, cyl(CB_DIA, 2 * CB_D, (0, y1, 0), "y"))                  # counterbore: head + washers sit flush
     cut(br, cyl(BOLT_D, 2 * EAR_OUT + 10, (0, AXIS_Y, AXIS_Z), "x"))
     cut(br, hexp(bs.M6_AF, 6, (-EAR_OUT, AXIS_Y, AXIS_Z), "x"))     # M6 head pocket 3 mm, left ear
     return heal(br)
@@ -230,6 +236,23 @@ def render(parts, shots):
         clear(mv.values())
 
 
+def rotation_report():
+    """Bolt length and friction budget of the rotation joint."""
+    under_head = HUB_T + DISC_T - CB_D + WASHER_T + WAVE_T           # y of the head's underside
+    head_top = under_head + HEAD_H
+    nut_bottom = HUB_T - NYLOC_H - 0.2
+    lo, hi = under_head - SKIN_T - 0.3, under_head - nut_bottom      # longest that misses the skin, shortest through the nut
+    L = max(l for l in (8, 10, 12, 14, 16) if l <= lo)
+    def r_eff(r0, r1): return 2 / 3 * (r1 ** 3 - r0 ** 3) / (r1 ** 2 - r0 ** 2)
+    r_disc = r_eff(NUT6_AF / math.sqrt(3), BODY_R) / 1000            # disc slips on the hub face
+    F = ROT_HOLD_NM / (MU * r_disc)
+    drag = 0.15 * F * r_eff(3.2, 5.25) / 1000                         # steel washer under the head
+    print(f"rotation: M6x{L} button head (fits {hi:.1f}..{lo:.1f} mm; ends {under_head - L - SKIN_T:.1f} mm above the skin), "
+          f"head top {head_top:.1f} vs disc face {HUB_T + DISC_T:.1f}, leg head clears by {AXIS_Y - HEAD_R - head_top:.1f} mm")
+    print(f"rotation: hold {ROT_HOLD_NM} N*m needs clamp {F:.0f} N (~{F * 0.2 * 0.006:.2f} N*m on the key); "
+          f"drag on the bolt head {drag:.2f} N*m (nyloc must resist more; DIN 985 M6 typ. >= 0.4)")
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     parts = {"plate": make_plate(), "ears": make_ears(), "leg": make_leg(), "foot": make_foot()}
@@ -237,8 +260,7 @@ def main():
     b = bs.drop_to_bed(dup(parts["plate"], ROT_X(90))); bs.export(b, "1_vesa_plate"); clear([b])
     b = bs.drop_to_bed(dup(parts["ears"], ROT_X(90))); bs.export(b, "2_ear_bracket"); clear([b])
     b = bs.drop_to_bed(dup(parts["leg"], ROT_Y(-90))); bs.export(b, "3_leg"); clear([b])
-    print(f"M8 button head: thread from the counterbore floor to the monitor face = {HUB_T + DISC_T - BUTTON_H:.1f} mm "
-          f"-> use M8x10 (ends {HUB_T + DISC_T - BUTTON_H - 10:.1f} mm short of the monitor, {10 - (HUB_T + DISC_T - BUTTON_H - NUT8_D):.1f} mm in the nut)")
+    rotation_report()
     for o in parts.values(): o.hide_render = True
     good = analyse(parts)
     land = [g for g in good if g[0] == "landscape"]
