@@ -22,13 +22,13 @@ bs.OUT = OUT
 
 # ---------------- parameters (mm, kg) ----------------
 # mount frame: origin = VESA centre on the monitor back, +y away from the monitor, +z up the monitor
-BODY_T, BODY_R = 6, 20                # centre body (oval from the VESA centre down to the ears)
+BODY_T, BODY_R = 6, 24                # centre hub under the ears
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T, HEAD_R = 20, 10, 12     # leg: width between the ears, thickness, round head radius
 EAR_T, EAR_GAP = 6, 0.3               # ear thickness, clearance each side of the leg head
-AXIS_Z = -45                          # tilt axis below the VESA centre
+AXIS_Z = 0                            # tilt axis at the VESA centre (ears in the middle)
 AXIS_Y = BODY_T + HEAD_R + 1.5        # tilt axis behind the monitor
-LEG_L = 150                           # tilt axis -> desk contact
+LEG_L = 185                           # tilt axis -> desk contact
 BOLT_D = 6.4                          # M6 clearance
 ALPHAS = range(30, 115, 5)            # leg angle from the monitor plane (stepless in use)
 KNOB_NM, MU = 1.0, 0.3                # hand torque on the wing nut, PETG/PETG friction (conservative)
