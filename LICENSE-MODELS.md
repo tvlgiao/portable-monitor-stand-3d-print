@@ -1,7 +1,7 @@
 # License for 3D models and images
 
 The 3D models (`*.stl`), preview renders (`*.png`) and the per-variant README files in
-`base/`, `compact/` and `kickstand/` are © 2026 Giao Trinh and licensed under the
+`base/`, `compact/`, `kickstand/` and `simple/` are © 2026 Giao Trinh and licensed under the
 **Creative Commons Attribution 4.0 International License (CC BY 4.0)**.
 
 You may share and adapt them for any purpose, including commercially, as long as you give
