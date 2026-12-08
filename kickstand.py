@@ -28,10 +28,10 @@ ARM_W, ARM_T = 13, 5                  # VESA spider arms (both 75 and 100 holes 
 bs.PLATE_T = HUB_T
 bs.CHEEK_T = 7
 bs.KNOB6_D, bs.KNOB6_H = 30, 10
-AXIS_Y, AXIS_Z = 17, 45               # tilt axis behind / above the VESA centre (hinge frame)
+AXIS_Y, AXIS_Z = 17, -45              # tilt axis behind / below the VESA centre (hinge frame)
 LEG_W, LEG_T, HEAD_R = 20, 10, 20
 LEG_RAIL = 4.5                        # rail width either side of the lightening window
-LEG_L = 200                           # tilt axis -> desk contact
+LEG_L = 150                           # tilt axis -> desk contact
 FOOT_BAR = False                      # True: separate round cross-bar; False: rounded leg end touches the desk
 FOOT_D, FOOT_W = (16, 100) if FOOT_BAR else (LEG_T, LEG_W - 0.2)   # contact radius = FOOT_D / 2
 TILT_LOCK = "teeth"                   # "teeth" or "friction"
@@ -42,7 +42,7 @@ if TILT_LOCK == "teeth" and TILT_TEETH != bs.TEETH:
     bs.TEETH, bs.TOOTH_H, bs.ROS_R = TILT_TEETH, 0.8, (12, 19.5)
 FRICTION = TILT_LOCK == "friction"
 WASHER_T = 1.0                        # TPU / rubber friction washer between leg head and cheek
-ALPHAS = range(0, 90, 5 if FRICTION else 360 // bs.TEETH)   # leg angle from the monitor plane
+ALPHAS = range(0, 110, 5 if FRICTION else 360 // bs.TEETH)   # leg angle from the monitor plane
 KNOB_NM, MU = 1.0, 0.3                # hand torque on the M6 knob, PETG/TPU friction (conservative)
 MON_KG, MON_T = 1.0, 10
 MONITORS = {"landscape": (360, 225), "portrait": (225, 360)}  # width, height
