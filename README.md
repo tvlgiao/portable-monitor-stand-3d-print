@@ -26,3 +26,8 @@ Each script writes `<variant>/stl/*.stl` and `<variant>/preview_*.png`, and prin
 a manifold check, collisions and tip-over forces per angle. Parameters are at the top of each script.
 
 Per-variant print settings, hardware and test results are in each folder's README (Vietnamese).
+
+## License
+
+- Code (`*.py`): [MIT](LICENSE)
+- 3D models, renders and docs in the variant folders: [CC BY 4.0](LICENSE-MODELS.md)
