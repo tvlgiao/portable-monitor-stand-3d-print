@@ -1,8 +1,9 @@
-"""Simple kickstand: 3 printed parts, 2 bolts.
+"""Simple kickstand: 3 printed parts, no screws, no glue (except the 4 VESA screws).
 
-VESA X plate; a disc with two ears bolted to its centre with one M6 (captive nyloc in the plate)
-so the ears + leg rotate 360 deg on friction; a flat leg clamped between the ears by one M6
-bolt with a wing nut. Tighten the wing nut = leg holds its angle; loosen = fold.
+VESA X plate with a square hub that holds the front half of a ball socket; a twist-lock cap
+(3 ramped bayonet lugs, quarter turn) holds the back half. The leg ends in a 30 mm ball
+trapped between the two halves: one joint gives tilt and 360 deg rotation.
+Turn the cap clockwise (seen from the back) = clamp the ball; back it off = move the leg.
 
 Run headless:
   /Applications/Blender.app/Contents/MacOS/Blender -b --python simple.py
@@ -11,39 +12,65 @@ Outputs simple/stl/*.stl, simple/preview_*.png and a report on stdout.
 import os, sys, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, bmesh
-from mathutils import Vector
+from mathutils import Vector, Matrix
 import build_stand as bs
-from build_stand import (box2, cyl, hexp, hull, union, cut, inter, xform, dup, clear,
-                         mass_props, T, ROT_X, ROT_Y, BACK)
+from build_stand import (box2, cyl, hull, rbox, union, cut, xform, dup, clear,
+                         mass_props, obj_from_bm, T, ROT_X, ROT_Y, BACK)
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "simple")
 bs.OUT = OUT
 
 # ---------------- parameters (mm, kg) ----------------
 # mount frame: origin = VESA centre on the monitor back, +y away from the monitor, +z up the monitor
-BODY_R = 24                           # hub / rotating disc radius
-# rotation joint: M6 button head (+ flat + wave washer) in the ear disc -> captive M6 nyloc in the hub.
-# The nut cannot turn (hex pocket) and the head side drags far less than the big disc face, so the
-# bolt stays put while the disc slips on the hub: the preload does not wind up or back off.
-HUB_T, SKIN_T = 10, 1.5               # VESA hub thickness; solid skin on the monitor side
-NYLOC_H, NUT6_AF = 6.0, 10.3          # M6 nyloc (DIN 985) height, hex pocket across flats
-DISC_T, CB_D, CB_DIA = 8, 6, 13       # ear disc thickness, counterbore depth / dia for head + washers
-HEAD_H, WASHER_T, WAVE_T = 3.3, 1.6, 1.0   # ISO 7380 M6 head, ISO 7089 washer, DIN 137B wave (compressed)
-ROT_HOLD_NM = 1.5                     # target rotation friction: turns by hand, does not creep
+BALL_R, SOCK_CLR = 15, 0.15           # leg ball radius, socket radius over the ball
+SKIN = 2                              # plastic between the socket and the monitor
+BALL_Y = SKIN + BALL_R                # ball centre = pivot
+NECK_D = 10                           # round neck between ball and leg
+MAX_OFF = 48                          # max leg angle off the plate normal (any direction -> 360 deg)
+OPEN = MAX_OFF + math.degrees(math.asin(NECK_D / 2 / BALL_R)) + 1   # cap opening half-angle
+HUB_W, HUB_R = 56, 10                 # square hub (rounded corners)
+BOSS_R, LUG_R = 20, 23                # boss core radius / boss lug tip radius
+SKIRT_IN, CAP_R = 23.4, 31            # cap skirt inner / outer radius (7.6 mm wall: carries the ball's wedge load past the slot)
+CAP_LUG_IN = 20.4                     # cap lug tip radius
+BOSS_TOP = BALL_Y - 1                 # front socket ends here (86 deg past the front pole)
+LUGS, LUG_W = 3, 50                   # bayonet lugs and their width (deg); gaps 70 deg
+LUG_PHASE = 95                        # puts a lug gap at -x (slot); lug ends miss the boss vertices
+FOLD_OFF = 85                         # folded leg: deg off the plate normal, lies toward -x (short edge);
+                                      # in portrait the plate turns so -x points down: the slot gives low tilts
+SLOT_USE = 75                         # in use, leg in the slot at most this far off the normal (flatter: no lower tilt, wobbly)
+SLOT_MID = -6                         # cap angle (from first contact, + = looser) where its slot is centred
+FOLD_NOTCH_W = 11                     # notch in the boss for the neck (fixed)
+CAP_NOTCH_W = 24                      # slot in the cap: wider, so it stays open over the clamping range
+RAMP = 2.0                            # axial travel over one lug width (helix, self-locking)
+LUG_T = 2.5                           # thinnest lug section
+NOMINAL = 40                          # deg from insertion to first contact with the ball
+CAP_BACK = BALL_Y + 8                 # cap back face
+CAP_GAP = 1.0                         # cap floor above the boss top at first contact
+WING_L, WING_W = 7, 10                # two grip wings on the cap (top / bottom, clear of the fold notch)
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
-LEG_W, LEG_T, HEAD_R = 20, 10, 12     # leg: width between the ears, thickness, round head radius
-EAR_T, EAR_GAP = 6, 0.3               # ear thickness, clearance each side of the leg head
-AXIS_Z = 0                            # tilt axis at the VESA centre (ears in the middle)
-AXIS_Y = HUB_T + DISC_T + HEAD_R + 1.5   # tilt axis behind the monitor (leg head clears the M6 head)
-LEG_L = 185                           # tilt axis -> desk contact
-BOLT_D = 6.4                          # M6 clearance
-ALPHAS = range(30, 115, 5)            # leg angle from the monitor plane (stepless in use)
-KNOB_NM, MU = 1.0, 0.3                # hand torque on the wing nut, PETG/PETG friction (conservative)
+LEG_W, LEG_T = 20, 10                 # leg bar
+NECK_L = 26                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
+LEG_L = 170                          # ball centre -> desk contact
+BOOT_T, BOOT_H, BOOT_FIT = 1.6, 22, 0.15   # TPU foot boot: wall, height, grip per side
+FOOT_W, FOOT_R = 70, 8                # T foot on the boot: capsule length / radius (side stability)
+ALPHAS = range(5, 115, 5)            # leg angle from the monitor plane (stepless in use)
+CAP_NM, MU, MU_LUG = 2.0, 0.3, 0.3    # hand torque on the cap wings, PETG/PETG friction (conservative)
 MON_KG, MON_T = 1.0, 10
 MONITORS = {"landscape": (360, 225), "portrait": (225, 360)}
 THETA_OK = (8, 35)
-EAR_IN = LEG_W / 2 + EAR_GAP
-EAR_OUT = EAR_IN + EAR_T
+PITCH = RAMP / math.radians(LUG_W)    # mm per rad
+LUG_Y0 = BOSS_TOP - LUG_T - RAMP      # boss lug front face at its thick end
+
+
+def helix(theta_loc):
+    """Boss lug front face (= cap lug back face at first contact), theta in deg from the lug's start."""
+    return LUG_Y0 + PITCH * math.radians(theta_loc)
+
+
+# cap lugs at first contact span [LUG_W + 10 - NOMINAL, 2 LUG_W + 10 - NOMINAL] from each boss lug start
+CAP_LUG_A0 = LUG_W + 10 - NOMINAL
+CAP_FRONT = helix(CAP_LUG_A0) - LUG_T
+HUB_TOP = CAP_FRONT - 1.2
 
 
 # ---------------- parts ----------------
@@ -56,14 +83,62 @@ def heal(ob):
     bm.to_mesh(ob.data); bm.free(); return ob
 
 
-def ring_pts(cy, cz, r, xs, n=48):
-    return [(x, cy + r * math.cos(2 * math.pi * k / n), cz + r * math.sin(2 * math.pi * k / n))
-            for k in range(n) for x in xs]
+def P(r, y, deg):
+    """Point at radius r, angle deg around +y. +deg runs counter-clockwise seen from the back."""
+    a = math.radians(deg)
+    return (r * math.cos(a), y, -r * math.sin(a))
+
+
+def sector(r0, r1, a0, a1, ylo, yhi, n=24, name="lug"):
+    """Annular sector around +y whose front/back faces follow ylo(deg), yhi(deg)."""
+    bm = bmesh.new()
+    rows = []
+    for k in range(n + 1):
+        d = a0 + (a1 - a0) * k / n
+        rows.append([bm.verts.new(P(r0, ylo(d), d)), bm.verts.new(P(r1, ylo(d), d)),
+                     bm.verts.new(P(r1, yhi(d), d)), bm.verts.new(P(r0, yhi(d), d))])
+    for k in range(n):
+        A, B = rows[k], rows[k + 1]
+        for i in range(4):
+            bm.faces.new((A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i]))
+    bm.faces.new(rows[0][::-1]); bm.faces.new(rows[-1])
+    return obj_from_bm(bm, name)
+
+
+def sphere(r, c, name="sph"):
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=72, v_segments=36, radius=r)
+    bmesh.ops.translate(bm, vec=c, verts=bm.verts)
+    return obj_from_bm(bm, name)
+
+
+def cone_y(apex_y, half_deg, length, name="cone"):
+    R = length * math.tan(math.radians(half_deg))
+    pts = [(0, apex_y - 0.01, 0)] + [P(R, apex_y + length, 360 * k / 72) for k in range(72)]
+    return hull(pts, name)
+
+
+def fold_pose(off):
+    """Leg pose (from the ball centre) tipped `off` deg from the plate normal toward -x (the portrait
+    leg plane), flat side toward the monitor."""
+    return T((0, BALL_Y, 0)) @ ROT_Y(90) @ ROT_X(90 - off)
+
+
+def fold_notch(width, length=45):
+    """Volume swept by a neck of `width` between the normal cone (MAX_OFF) and the fold angle."""
+    pts = []
+    for off in (MAX_OFF - 5, FOLD_OFF + 1):
+        m = fold_pose(off)
+        for zz in (0, -length):
+            pts += [m @ Vector((width / 2 * math.cos(2 * math.pi * k / 32), width / 2 * math.sin(2 * math.pi * k / 32), zz))
+                    for k in range(32)]
+    return hull([tuple(p) for p in pts], "notch")
 
 
 def make_plate():
-    """VESA X plate + hub with a captive M6 nyloc (pocket opens to the back, solid skin on the monitor side)."""
-    body = cyl(2 * BODY_R, HUB_T, (0, HUB_T / 2, 0), "y", name="plate")
+    """VESA X plate + square hub: front half of the socket and a boss with 3 ramped bayonet lugs."""
+    body = rbox(HUB_W, HUB_W, HUB_TOP, HUB_R, (0, 0, HUB_TOP / 2), name="plate")
+    xform(body, ROT_X(-90))                                          # extrusion axis z -> y
     R = 50 * math.sqrt(2)
     for ang in (45, -45):
         u = (math.cos(math.radians(ang)), math.sin(math.radians(ang)))
@@ -71,55 +146,87 @@ def make_plate():
                 e * R * u[1] + ARM_W / 2 * math.sin(2 * math.pi * k / 32))
                for e in (-1, 1) for k in range(32) for yy in (0, ARM_T)]
         union(body, hull(pts, "arm"))
+    union(body, cyl(2 * BOSS_R, BOSS_TOP - HUB_TOP + 0.5, (0, (HUB_TOP - 0.5 + BOSS_TOP) / 2, 0), "y"))
+    for k in range(LUGS):
+        a0 = 360 * k / LUGS + LUG_PHASE
+        union(body, sector(BOSS_R - 0.5, LUG_R, a0, a0 + LUG_W,
+                           lambda d, a0=a0: helix(d - a0), lambda d: BOSS_TOP - 0.3))
     for s in (37.5, 50):
         for i in (-1, 1):
             for j in (-1, 1):
                 cut(body, cyl(4.5, 30, (i * s, 0, j * s), "y"))
                 cut(body, cyl(8.5, 4, (i * s, ARM_T, j * s), "y"))   # M4 head counterbore 2 mm (back)
-    cut(body, cyl(6.5, HUB_T - SKIN_T + 1, (0, SKIN_T + (HUB_T - SKIN_T + 1) / 2, 0), "y"))   # bolt bore, blind at the skin
-    cut(body, hexp(NUT6_AF, 2 * NYLOC_H + 0.4, (0, HUB_T, 0), "y"))  # captive nyloc, pocket opens to the back
+    cut(body, sphere(BALL_R + SOCK_CLR, (0, BALL_Y, 0)))            # front socket
+    cut(body, fold_notch(FOLD_NOTCH_W))                              # fold notch for the neck
     return heal(body)
 
 
-def make_ears():
-    """Rotating bracket: disc on the hub's back + two ears at the centre, mount frame."""
-    y0, y1 = HUB_T, HUB_T + DISC_T
-    br = cyl(2 * BODY_R, DISC_T, (0, (y0 + y1) / 2, 0), "y", name="ears")
-    for sx in (-1, 1):                                               # ears: D shape, disc -> tilt axis
-        xs = (sx * EAR_IN, sx * EAR_OUT)
-        pts = ring_pts(AXIS_Y, AXIS_Z, HEAD_R, xs)
-        pts += [(x, y1 - 0.5, AXIS_Z + dz) for x in xs for dz in (-HEAD_R - 4, HEAD_R + 4)]
-        union(br, hull(pts, "ear"))
-    cut(br, cyl(6.5, 40, (0, y0, 0), "y"))                           # M6 rotation bolt
-    cut(br, cyl(CB_DIA, 2 * CB_D, (0, y1, 0), "y"))                  # counterbore: head + washers sit flush
-    cut(br, cyl(BOLT_D, 2 * EAR_OUT + 10, (0, AXIS_Y, AXIS_Z), "x"))
-    cut(br, hexp(bs.M6_AF, 6, (-EAR_OUT, AXIS_Y, AXIS_Z), "x"))     # M6 head pocket 3 mm, left ear
-    return heal(br)
+def make_cap():
+    """Twist-lock cap in its first-contact pose: back half of the socket, skirt with 3 inward lugs."""
+    y_floor = BOSS_TOP + CAP_GAP
+    cap = cyl(2 * CAP_R, CAP_BACK - CAP_FRONT, (0, (CAP_FRONT + CAP_BACK) / 2, 0), "y", name="cap")
+    for sz in (-1, 1):                                               # grip wings top / bottom (clear of the slot)
+        pts = [(x, y, sz * (CAP_R - 6)) for y in (CAP_FRONT, CAP_BACK) for x in (-WING_W / 2, WING_W / 2)]
+        pts += [(WING_W / 2 * math.sin(2 * math.pi * k / 24), y,
+                 sz * (CAP_R + WING_L - WING_W / 2) + WING_W / 2 * math.cos(2 * math.pi * k / 24))
+                for k in range(24) for y in (CAP_FRONT, CAP_BACK)]
+        union(cap, hull(pts, "wing"))
+    cut(cap, cyl(2 * SKIRT_IN, 2 * (y_floor - CAP_FRONT), (0, CAP_FRONT, 0), "y"))   # skirt bore up to the floor
+    for k in range(LUGS):
+        a0 = 360 * k / LUGS + LUG_PHASE + CAP_LUG_A0
+        union(cap, sector(CAP_LUG_IN, SKIRT_IN + 0.5, a0, a0 + LUG_W,
+                          lambda d: CAP_FRONT, lambda d, a0=a0: helix(d - a0 + CAP_LUG_A0)))
+    cut(cap, sphere(BALL_R + SOCK_CLR, (0, BALL_Y, 0)))             # back socket
+    cut(cap, cyl(2 * (BALL_R + 0.4), 2 * (y_floor + 1 - BALL_Y) + 0.01, (0, BALL_Y, 0), "y"))  # relief at the equator
+    cut(cap, cone_y(BALL_Y, OPEN, CAP_BACK - BALL_Y + 5))            # leg opening
+    cut(cap, xform(fold_notch(CAP_NOTCH_W), ROT_Y(-SLOT_MID)))       # slot, lines up around SLOT_MID
+    return heal(cap)
 
 
 def make_leg():
-    """Leg frame: tilt axis = x through origin, leg runs along -z, rounded end touches the desk."""
+    """Leg frame: ball centre at origin, leg runs along -z, rounded end touches the desk."""
     w, t = LEG_W, LEG_T
-    fz = -(LEG_L - t / 2)
-    leg = box2(-w / 2, w / 2, -t / 2, t / 2, fz, 0, "leg")
-    union(leg, cyl(2 * HEAD_R, w + 0.01, (0, 0, 0), "x"))
+    fz = -(LEG_L - FOOT_R)
+    leg = sphere(BALL_R, (0, 0, 0), "leg")
+    union(leg, cyl(NECK_D, NECK_L, (0, 0, -NECK_L / 2), "z"))
+    pts = [(NECK_D / 2 * math.cos(2 * math.pi * k / 32), NECK_D / 2 * math.sin(2 * math.pi * k / 32), -NECK_L)
+           for k in range(32)]
+    pts += [(x, y, -NECK_L - 10) for x in (-w / 2, w / 2) for y in (-t / 2, t / 2)]
+    union(leg, hull(pts, "taper"))
+    union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - 10))
     union(leg, cyl(t, w - 0.01, (0, 0, fz), "x"))
-    cut(leg, cyl(BOLT_D, w + 10, (0, 0, 0), "x"))
-    cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 25), -(HEAD_R + 8)))   # lightening slot
-    return leg
+    cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 32), -(NECK_L + 20)))   # lightening slot, solid where the boot sits
+    return heal(leg)
+
+
+def make_boot():
+    """TPU boot pushed over the leg's rounded end (stretch fit, no glue): grips the desk. Leg frame."""
+    w, t, b = LEG_W, LEG_T, BOOT_T
+    fz = -(LEG_L - FOOT_R)
+    top = fz + BOOT_H - t / 2
+    boot = box2(-w / 2 - b, w / 2 + b, -t / 2 - b, t / 2 + b, fz, top, "boot")
+    union(boot, cyl(t + 2 * b, w + 2 * b, (0, 0, fz), "x"))
+    cx = FOOT_W / 2 - FOOT_R                                         # T bar: capsule across the leg
+    pts = [(sx * cx + FOOT_R * math.sin(p) * math.cos(q), FOOT_R * math.sin(p) * math.sin(q), fz + FOOT_R * math.cos(p))
+           for sx in (-1, 1) for p in [math.pi * i / 16 for i in range(17)] for q in [2 * math.pi * j / 32 for j in range(32)]]
+    union(boot, hull(pts, "tbar"))
+    g = BOOT_FIT
+    cut(boot, box2(-w / 2 + g, w / 2 - g, -t / 2 + g, t / 2 - g, fz, top + 1))
+    cut(boot, cyl(t - 2 * g, w - 2 * g, (0, 0, fz), "x"))
+    return heal(boot)
 
 
 def make_foot():
-    """Analysis-only stand-in for the leg's rounded end (not exported)."""
-    return cyl(LEG_T, LEG_W - 0.2, (0, 0, 0), "x", name="foot")
+    """Analysis-only stand-in for the T foot's desk contact, not exported."""
+    return cyl(2 * FOOT_R, FOOT_W - 2 * FOOT_R, (0, 0, 0), "x", name="foot")
 
 
 # ---------------- assembly ----------------
 def tilt_for(alpha, d):
     """Monitor tilt from vertical when the leg is at `alpha` (deg from the monitor plane)."""
-    a, r = math.radians(alpha), LEG_T / 2
-    u = d + AXIS_Z - (LEG_L - r) * math.cos(a)
-    n = AXIS_Y + (LEG_L - r) * math.sin(a)
+    a, r = math.radians(alpha), FOOT_R
+    u = d - (LEG_L - r) * math.cos(a)
+    n = BALL_Y + (LEG_L - r) * math.sin(a)
     R, phi = math.hypot(u, n), math.atan2(n, u)
     return math.degrees(math.acos(r / R) - phi)          # u cos(th) - n sin(th) = r
 
@@ -130,14 +237,16 @@ def place(parts, alpha, orient):
     th = tilt_for(alpha, d)
     W = BACK(th)
     mount = W @ T((0, 0, d))
-    axis = mount @ T((0, AXIS_Y, AXIS_Z))
+    if orient == "portrait": mount = mount @ ROT_Y(-90)            # monitor turned: plate -x points down
+    axis = W @ T((0, 0, d)) @ T((0, BALL_Y, 0))
     global LAST_AXIS; LAST_AXIS = axis @ Vector((0, 0, 0))
     out = {
         "monitor": xform(box2(-w / 2, w / 2, -MON_T, 0, 0, hgt), W),
         "plate": dup(parts["plate"], mount),
-        "ears": dup(parts["ears"], mount),
+        "cap": dup(parts["cap"], mount),
         "leg": dup(parts["leg"], axis @ ROT_X(alpha)),
-        "foot": dup(parts["foot"], axis @ ROT_X(alpha) @ T((0, 0, -(LEG_L - LEG_T / 2)))),
+        "boot": dup(parts["boot"], axis @ ROT_X(alpha)),
+        "foot": dup(parts["foot"], axis @ ROT_X(alpha) @ T((0, 0, -(LEG_L - FOOT_R)))),
     }
     for o in out.values(): o.hide_render = False
     return th, out
@@ -167,16 +276,17 @@ def analyse(parts):
     for orient in MONITORS:
         for alpha in ALPHAS:
             th, mv = place(parts, alpha, orient)
-            if not (THETA_OK[0] <= th <= THETA_OK[1]):
+            lim = SLOT_USE if orient == "portrait" and alpha < 90 else MAX_OFF    # portrait: leg may sit in the slot
+            if abs(90 - alpha) > lim or not (THETA_OK[0] <= th <= THETA_OK[1]):
                 clear(mv.values()); continue
-            hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("plate", "ears", "monitor")}
+            hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("plate", "cap", "monitor")}
             if max(hits.values()) > 1.0:
                 print(f"{orient:9s} leg {alpha:3d} deg -> blocked {hits}")
                 clear(mv.values()); continue
             foot = min(v.co.z for v in mv["foot"].data.vertices)
             mon_low = min(v.co.z for v in mv["monitor"].data.vertices)
             items = [(MON_KG, mass_props(mv["monitor"])[1])]
-            for k in ("plate", "ears", "leg"):
+            for k in ("plate", "cap", "leg", "boot"):
                 v, c = mass_props(mv[k]); items.append((v * bs.DENSITY * bs.FILL, c))
             M = sum(m for m, _ in items)
             com = sum((c * m for m, c in items), Vector()) / M
@@ -199,15 +309,20 @@ def analyse(parts):
             good.append((orient, alpha, th, need))
             clear(mv.values())
 
-    def r_eff(r0, r1): return 2 / 3 * (r1 ** 3 - r0 ** 3) / (r1 ** 2 - r0 ** 2)
-    clamp = KNOB_NM / (0.2 * 0.006)                          # N, M6 thread
-    cap = MU * clamp * 2 * r_eff(BOLT_D / 2, HEAD_R) / 1000  # two faces: leg head between the ears
     worst = max(g[3] for g in good)
-    print(f"friction hinge: clamp {clamp:.0f} N -> holds {cap:.1f} N*m, worst need {worst:.2f} N*m "
-          f"(margin x{cap / worst:.1f})")
+    # ball between two sockets: every contact point slides at lever BALL_R, and each socket carries
+    # at least the axial preload F -> hold >= 2 MU F R. Cap torque = lug friction + helix lead + cap/ball drag.
+    r_lug = (CAP_LUG_IN + LUG_R) / 2 / 1000
+    per_N = r_lug * (MU_LUG + PITCH / (r_lug * 1000)) + MU * BALL_R / 1000
+    F = CAP_NM / per_N
+    hold = 2 * MU * F * BALL_R / 1000
+    print(f"ball clamp: {CAP_NM} N*m on the cap -> preload {F:.0f} N -> holds {hold:.2f} N*m, "
+          f"worst need {worst:.2f} N*m (margin x{hold / worst:.1f}); helix lead angle "
+          f"{math.degrees(math.atan(PITCH / (r_lug * 1000))):.1f} deg vs friction angle "
+          f"{math.degrees(math.atan(MU_LUG)):.1f} deg (self-locking)")
     for o in MONITORS:
         ths = [g[2] for g in good if g[0] == o]
-        print(f"{o}: tilt {min(ths):.1f}..{max(ths):.1f} deg")
+        print(f"{o}: tilt {min(ths):.1f}..{max(ths):.1f} deg" if ths else f"{o}: leg too short, not usable")
     return good
 
 
@@ -222,11 +337,12 @@ def render(parts, shots):
     cam_d = bpy.data.cameras.new("cam"); cam_d.clip_end = 10000
     cam = bpy.data.objects.new("cam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
     desk = box2(-400, 400, -400, 500, -4, 0, "desk"); desk.color = (0.75, 0.72, 0.66, 1)
-    cols = {"monitor": (0.08, 0.08, 0.08, 1), "plate": (0.95, 0.55, 0.15, 1), "ears": (0.25, 0.7, 0.4, 1),
-            "leg": (0.2, 0.45, 0.8, 1), "foot": (0.2, 0.45, 0.8, 1)}
+    cols = {"monitor": (0.08, 0.08, 0.08, 1), "plate": (0.95, 0.55, 0.15, 1), "cap": (0.25, 0.7, 0.4, 1),
+            "leg": (0.2, 0.45, 0.8, 1), "boot": (0.8, 0.25, 0.2, 1), "foot": (0.2, 0.45, 0.8, 1)}
     for fname, alpha, orient, loc, target, ortho in shots:
         _, mv = place(parts, alpha, orient)
         for k, o in mv.items(): o.color = cols[k]
+        mv["foot"].hide_render = True
         cam_d.type = "ORTHO" if ortho else "PERSP"
         if ortho: cam_d.ortho_scale = ortho
         cam.location = loc
@@ -236,31 +352,90 @@ def render(parts, shots):
         clear(mv.values())
 
 
-def rotation_report():
-    """Bolt length and friction budget of the rotation joint."""
-    under_head = HUB_T + DISC_T - CB_D + WASHER_T + WAVE_T           # y of the head's underside
-    head_top = under_head + HEAD_H
-    nut_bottom = HUB_T - NYLOC_H - 0.2
-    lo, hi = under_head - SKIN_T - 0.3, under_head - nut_bottom      # longest that misses the skin, shortest through the nut
-    L = max(l for l in (8, 10, 12, 14, 16) if l <= lo)
-    def r_eff(r0, r1): return 2 / 3 * (r1 ** 3 - r0 ** 3) / (r1 ** 2 - r0 ** 2)
-    r_disc = r_eff(NUT6_AF / math.sqrt(3), BODY_R) / 1000            # disc slips on the hub face
-    F = ROT_HOLD_NM / (MU * r_disc)
-    drag = 0.15 * F * r_eff(3.2, 5.25) / 1000                         # steel washer under the head
-    print(f"rotation: M6x{L} button head (fits {hi:.1f}..{lo:.1f} mm; ends {under_head - L - SKIN_T:.1f} mm above the skin), "
-          f"head top {head_top:.1f} vs disc face {HUB_T + DISC_T:.1f}, leg head clears by {AXIS_Y - HEAD_R - head_top:.1f} mm")
-    print(f"rotation: hold {ROT_HOLD_NM} N*m needs clamp {F:.0f} N (~{F * 0.2 * 0.006:.2f} N*m on the key); "
-          f"drag on the bolt head {drag:.2f} N*m (nyloc must resist more; DIN 985 M6 typ. >= 0.4)")
+def render_exploded(parts):
+    """Plate, leg and cap pulled apart along the joint axis; the cap is threaded onto the leg's neck
+    (it goes on from the foot end: the ball is bigger than its opening, the 20x10 bar is not)."""
+    sc = bpy.context.scene
+    objs = [dup(parts["plate"], Matrix.Identity(4)),
+            dup(parts["cap"], T((0, 60 + 12, 0)) @ ROT_Y(NOMINAL)),
+            dup(parts["leg"], T((0, BALL_Y + 60, 0)) @ ROT_X(90))]
+    for o, c in zip(objs, ((0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1), (0.2, 0.45, 0.8, 1))):
+        o.color = c; o.hide_render = False
+    cam = sc.camera; cam.data.type = "PERSP"
+    cam.location = (260, 150, 110)
+    cam.rotation_euler = (Vector((0, 70, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    sc.render.filepath = os.path.join(OUT, "preview_parts.png")
+    bpy.ops.render.render(write_still=True)
+    clear(objs)
+
+
+def render_folded(parts):
+    """Monitor lying face down, leg folded toward the short edge, seen straight down (shows it stays inside)."""
+    sc = bpy.context.scene
+    w, hgt = MONITORS["landscape"]
+    W = T((0, 0, MON_T)) @ ROT_X(90)                                 # mount frame -> monitor face down on the desk
+    objs = [xform(box2(-w / 2, w / 2, -MON_T, 0, -hgt / 2, hgt / 2), W),
+            dup(parts["plate"], W), dup(parts["cap"], W),
+            dup(parts["leg"], W @ fold_pose(FOLD_OFF)), dup(parts["boot"], W @ fold_pose(FOLD_OFF))]
+    for o, c in zip(objs, ((0.08, 0.08, 0.08, 1), (0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1),
+                           (0.2, 0.45, 0.8, 1), (0.8, 0.25, 0.2, 1))):
+        o.color = c; o.hide_render = False
+    for o in sc.objects:
+        if o.name.startswith("desk"): o.hide_render = False
+    cam = sc.camera; cam.data.type = "ORTHO"; cam.data.ortho_scale = 400   # straight down: shows the outline
+    cam.location = (0, 0, 300)
+    cam.rotation_euler = (0, 0, 0)
+    sc.render.filepath = os.path.join(OUT, "preview_folded.png")
+    bpy.ops.render.render(write_still=True)
+    clear(objs)
+
+
+def joint_report(parts):
+    """Bayonet fit: the cap passes the boss lugs when inserted, touches the ball at NOMINAL deg, and
+    the cap floor / skirt never bottom out over the rest of the ramp."""
+    plate, cap, leg = parts["plate"], parts["cap"], parts["leg"]
+    ball = dup(leg, T((0, BALL_Y, 0)) @ ROT_X(90))
+    print(f"socket: ball R{BALL_R}, centre {BALL_Y} mm behind the monitor, front skin {SKIN} mm; "
+          f"cap opening {OPEN:.1f} deg (leg up to {MAX_OFF} deg off the plate normal, any direction); "
+          f"ball held {BALL_R - BALL_R * math.sin(math.radians(OPEN)):.2f} mm past the cap lip")
+    full = CAP_LUG_A0                                                # deg from first contact to full lug overlap
+    drop = PITCH * math.radians(full)
+    for name, m in (("insert", ROT_Y(NOMINAL)), ("first contact", Matrix.Identity(4)),
+                    ("end of ramp", T((0, -drop, 0)) @ ROT_Y(-full))):
+        c = dup(cap, m)
+        print(f"cap at {name:13s}: overlap plate {overlap(c, plate):.2f} mm3, ball {overlap(c, ball):.2f} mm3")
+        clear([c])
+    print(f"bayonet: {LUGS} lugs x {LUG_W} deg, gaps {360 / LUGS - LUG_W:.0f} deg; push in, turn clockwise "
+          f"(seen from the back) {NOMINAL} deg to touch the ball, up to {full} deg more = {drop:.1f} mm extra "
+          f"travel for print tolerance; floor gap {CAP_GAP} mm, skirt gap {CAP_FRONT - HUB_TOP:.1f} mm")
+    print(f"plate overlap with ball: {overlap(plate, ball):.2f} mm3")
+    fl = [dup(leg, fold_pose(FOLD_OFF)), dup(parts["boot"], fold_pose(FOLD_OFF))]
+    vs = [v.co for o in fl for v in o.data.vertices]
+    lp = overlap(fl[0], plate) + overlap(fl[1], plate)
+    win = []
+    for a in range(-20, 31, 2):                                      # cap angle from first contact (+ = looser)
+        c = dup(cap, T((0, PITCH * math.radians(a), 0)) @ ROT_Y(a))
+        if overlap(fl[0], c) < 1: win.append(a)
+        clear([c])
+    print(f"folded {FOLD_OFF} deg toward -x: leg/boot overlap plate {lp:.2f} mm3; cap notch lines up from "
+          f"{min(win):+d} to {max(win):+d} deg around first contact (lugs stay engaged from -{full} to +{NOMINAL - 10})")
+    print(f"folded: reaches {max(-v.x for v in vs):.1f} mm toward the short edge (half width "
+          f"{MONITORS['landscape'][0] / 2}), {max(abs(v.z) for v in vs):.0f} mm up/down, "
+          f"{max(v.y for v in vs):.0f} mm behind the monitor")
+    clear(fl)
+    clear([ball])
 
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    parts = {"plate": make_plate(), "ears": make_ears(), "leg": make_leg(), "foot": make_foot()}
+    parts = {"plate": make_plate(), "cap": make_cap(), "leg": make_leg(), "boot": make_boot(),
+             "foot": make_foot()}
     print("\n=== print parts ===")
-    b = bs.drop_to_bed(dup(parts["plate"], ROT_X(90))); bs.export(b, "1_vesa_plate"); clear([b])
-    b = bs.drop_to_bed(dup(parts["ears"], ROT_X(90))); bs.export(b, "2_ear_bracket"); clear([b])
-    b = bs.drop_to_bed(dup(parts["leg"], ROT_Y(-90))); bs.export(b, "3_leg"); clear([b])
-    rotation_report()
+    for k, name, rot in (("plate", "1_vesa_plate", ROT_X(90)), ("cap", "2_cap", ROT_X(90)),
+                         ("leg", "3_leg", ROT_Y(-90)), ("boot", "4_foot_boot_TPU", Matrix.Identity(4))):
+        b = bs.drop_to_bed(dup(parts[k], rot)); bs.export(b, name); clear([b])
+        print(f"   ~{mass_props(parts[k])[0] * bs.DENSITY * bs.FILL * 1000:.0f} g")
+    joint_report(parts)
     for o in parts.values(): o.hide_render = True
     good = analyse(parts)
     land = [g for g in good if g[0] == "landscape"]
@@ -271,8 +446,11 @@ def main():
         ("preview_detail.png", mid(land), "landscape", (260, 330, 200), (0, 40, 80), None),
         ("preview_landscape.png", mid(land), "landscape", (-650, -800, 380), (0, 40, 110), None),
         ("preview_side_landscape.png", mid(land), "landscape", (900, 90, 140), (0, 90, 140), 700),
-        ("preview_side_portrait.png", mid(port), "portrait", (900, 90, 190), (0, 90, 190), 800),
-    ])
+    ] + ([("preview_side_portrait.png", mid(port), "portrait", (900, 90, 190), (0, 90, 190), 800)] if port else []))
+    for o in bpy.context.scene.objects:
+        if o.name.startswith("desk"): o.hide_render = True
+    render_exploded(parts)
+    render_folded(parts)
 
 
 if __name__ == "__main__":
