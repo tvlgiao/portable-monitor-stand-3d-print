@@ -304,15 +304,16 @@ def render(parts, shots):
 
 
 def render_exploded(parts):
-    """Plate, cap (in its insert pose) and leg pulled apart along the joint axis."""
+    """Plate, leg and cap pulled apart along the joint axis; the cap is threaded onto the leg's neck
+    (it goes on from the foot end: the ball is bigger than its opening, the 20x10 bar is not)."""
     sc = bpy.context.scene
     objs = [dup(parts["plate"], Matrix.Identity(4)),
-            dup(parts["cap"], T((0, 45, 0)) @ ROT_Y(NOMINAL)),
-            dup(parts["leg"], T((0, BALL_Y + 95, 0)) @ ROT_X(90))]
+            dup(parts["cap"], T((0, 60 + 12, 0)) @ ROT_Y(NOMINAL)),
+            dup(parts["leg"], T((0, BALL_Y + 60, 0)) @ ROT_X(90))]
     for o, c in zip(objs, ((0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1), (0.2, 0.45, 0.8, 1))):
         o.color = c; o.hide_render = False
     cam = sc.camera; cam.data.type = "PERSP"
-    cam.location = (170, 260, 150)
+    cam.location = (260, 150, 110)
     cam.rotation_euler = (Vector((0, 70, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
     sc.render.filepath = os.path.join(OUT, "preview_parts.png")
     bpy.ops.render.render(write_still=True)
