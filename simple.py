@@ -44,7 +44,9 @@ WING_L, WING_W = 7, 10                # two grip wings on the cap
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T = 20, 10                 # leg bar
 NECK_L = 26                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
-LEG_L = 185                           # ball centre -> desk contact
+LEG_L = 150                          # ball centre -> desk contact
+BOOT_T, BOOT_H, BOOT_FIT = 1.6, 22, 0.15   # TPU foot boot: wall, height, grip per side
+FOOT_R = LEG_T / 2 + BOOT_T            # rounded foot (leg end + boot) radius
 ALPHAS = range(30, 115, 5)            # leg angle from the monitor plane (stepless in use)
 CAP_NM, MU, MU_LUG = 2.0, 0.3, 0.3    # hand torque on the cap wings, PETG/PETG friction (conservative)
 MON_KG, MON_T = 1.0, 10
@@ -158,7 +160,7 @@ def make_cap():
 def make_leg():
     """Leg frame: ball centre at origin, leg runs along -z, rounded end touches the desk."""
     w, t = LEG_W, LEG_T
-    fz = -(LEG_L - t / 2)
+    fz = -(LEG_L - FOOT_R)
     leg = sphere(BALL_R, (0, 0, 0), "leg")
     union(leg, cyl(NECK_D, NECK_L, (0, 0, -NECK_L / 2), "z"))
     pts = [(NECK_D / 2 * math.cos(2 * math.pi * k / 32), NECK_D / 2 * math.sin(2 * math.pi * k / 32), -NECK_L)
@@ -167,19 +169,32 @@ def make_leg():
     union(leg, hull(pts, "taper"))
     union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - 10))
     union(leg, cyl(t, w - 0.01, (0, 0, fz), "x"))
-    cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 25), -(NECK_L + 20)))   # lightening slot
+    cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 32), -(NECK_L + 20)))   # lightening slot, solid where the boot sits
     return heal(leg)
 
 
+def make_boot():
+    """TPU boot pushed over the leg's rounded end (stretch fit, no glue): grips the desk. Leg frame."""
+    w, t, b = LEG_W, LEG_T, BOOT_T
+    fz = -(LEG_L - FOOT_R)
+    top = fz + BOOT_H - t / 2
+    boot = box2(-w / 2 - b, w / 2 + b, -t / 2 - b, t / 2 + b, fz, top, "boot")
+    union(boot, cyl(t + 2 * b, w + 2 * b, (0, 0, fz), "x"))
+    g = BOOT_FIT
+    cut(boot, box2(-w / 2 + g, w / 2 - g, -t / 2 + g, t / 2 - g, fz, top + 1))
+    cut(boot, cyl(t - 2 * g, w - 2 * g, (0, 0, fz), "x"))
+    return heal(boot)
+
+
 def make_foot():
-    """Analysis-only stand-in for the leg's rounded end (not exported)."""
-    return cyl(LEG_T, LEG_W - 0.2, (0, 0, 0), "x", name="foot")
+    """Analysis-only stand-in for the rounded foot (leg end + boot), not exported."""
+    return cyl(2 * FOOT_R, LEG_W - 0.2, (0, 0, 0), "x", name="foot")
 
 
 # ---------------- assembly ----------------
 def tilt_for(alpha, d):
     """Monitor tilt from vertical when the leg is at `alpha` (deg from the monitor plane)."""
-    a, r = math.radians(alpha), LEG_T / 2
+    a, r = math.radians(alpha), FOOT_R
     u = d - (LEG_L - r) * math.cos(a)
     n = BALL_Y + (LEG_L - r) * math.sin(a)
     R, phi = math.hypot(u, n), math.atan2(n, u)
@@ -199,7 +214,8 @@ def place(parts, alpha, orient):
         "plate": dup(parts["plate"], mount),
         "cap": dup(parts["cap"], mount),
         "leg": dup(parts["leg"], axis @ ROT_X(alpha)),
-        "foot": dup(parts["foot"], axis @ ROT_X(alpha) @ T((0, 0, -(LEG_L - LEG_T / 2)))),
+        "boot": dup(parts["boot"], axis @ ROT_X(alpha)),
+        "foot": dup(parts["foot"], axis @ ROT_X(alpha) @ T((0, 0, -(LEG_L - FOOT_R)))),
     }
     for o in out.values(): o.hide_render = False
     return th, out
@@ -238,7 +254,7 @@ def analyse(parts):
             foot = min(v.co.z for v in mv["foot"].data.vertices)
             mon_low = min(v.co.z for v in mv["monitor"].data.vertices)
             items = [(MON_KG, mass_props(mv["monitor"])[1])]
-            for k in ("plate", "cap", "leg"):
+            for k in ("plate", "cap", "leg", "boot"):
                 v, c = mass_props(mv[k]); items.append((v * bs.DENSITY * bs.FILL, c))
             M = sum(m for m, _ in items)
             com = sum((c * m for m, c in items), Vector()) / M
@@ -290,10 +306,11 @@ def render(parts, shots):
     cam = bpy.data.objects.new("cam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
     desk = box2(-400, 400, -400, 500, -4, 0, "desk"); desk.color = (0.75, 0.72, 0.66, 1)
     cols = {"monitor": (0.08, 0.08, 0.08, 1), "plate": (0.95, 0.55, 0.15, 1), "cap": (0.25, 0.7, 0.4, 1),
-            "leg": (0.2, 0.45, 0.8, 1), "foot": (0.2, 0.45, 0.8, 1)}
+            "leg": (0.2, 0.45, 0.8, 1), "boot": (0.8, 0.25, 0.2, 1), "foot": (0.2, 0.45, 0.8, 1)}
     for fname, alpha, orient, loc, target, ortho in shots:
         _, mv = place(parts, alpha, orient)
         for k, o in mv.items(): o.color = cols[k]
+        mv["foot"].hide_render = True
         cam_d.type = "ORTHO" if ortho else "PERSP"
         if ortho: cam_d.ortho_scale = ortho
         cam.location = loc
@@ -344,10 +361,11 @@ def joint_report(parts):
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    parts = {"plate": make_plate(), "cap": make_cap(), "leg": make_leg(), "foot": make_foot()}
+    parts = {"plate": make_plate(), "cap": make_cap(), "leg": make_leg(), "boot": make_boot(),
+             "foot": make_foot()}
     print("\n=== print parts ===")
     for k, name, rot in (("plate", "1_vesa_plate", ROT_X(90)), ("cap", "2_cap", ROT_X(90)),
-                         ("leg", "3_leg", ROT_Y(-90))):
+                         ("leg", "3_leg", ROT_Y(-90)), ("boot", "4_foot_boot_TPU", ROT_X(180))):
         b = bs.drop_to_bed(dup(parts[k], rot)); bs.export(b, name); clear([b])
         print(f"   ~{mass_props(parts[k])[0] * bs.DENSITY * bs.FILL * 1000:.0f} g")
     joint_report(parts)
