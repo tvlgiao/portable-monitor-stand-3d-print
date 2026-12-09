@@ -1,9 +1,10 @@
-"""Simple kickstand: 3 printed parts, no screws, no glue (except the 4 VESA screws).
+"""Simple kickstand: no screws, no glue (except the 4 VESA screws), every part prints without support.
 
-VESA X plate with a square hub that holds the front half of a ball socket; a twist-lock cap
-(3 ramped bayonet lugs, quarter turn) holds the back half. The leg ends in a 30 mm ball
-trapped between the two halves: one joint gives tilt and 360 deg rotation.
-Turn the cap clockwise (seen from the back) = clamp the ball; back it off = move the leg.
+VESA X plate with a square hub that holds the front half of a ball socket; a loose split ring holds
+the back half and a twist-lock cap (3 ramped bayonet lugs) presses the ring onto the ball through a
+45 deg cone. The leg ends in a 30 mm ball trapped between the two halves: one joint gives tilt and
+360 deg rotation. Turn the cap clockwise (seen from the back) = clamp the ball; back it off = move the leg.
+Every overhang is a 45 deg cone: the bayonet faces, the cap's ceiling and the ring's outside.
 
 Run headless:
   /Applications/Blender.app/Contents/MacOS/Blender -b --python simple.py
@@ -45,15 +46,20 @@ RAMP = 2.0                            # axial travel over one lug width (helix, 
 LUG_T = 2.5                           # thinnest lug section
 NOMINAL = 40                          # deg from insertion to first contact with the ball
 CAP_BACK = BALL_Y + 8                 # cap back face
-CHAMFER_IN = 18                       # inner edge of the cap floor chamfer
-CAP_GAP = 1.0                         # cap floor above the boss top at first contact
+RING_Y = BALL_Y                        # socket ring: flat bottom at the ball's equator (prints on it),
+RING_R = 23                           # 45 deg cone outside, pressed down and in by the cap's ceiling
+RING_GAP = 0.05                       # cap ceiling above the ring's cone at first contact
+KEY_X1 = 18.0
+KEY_W, KEY_H = 4.4, 1.4               # pin on the boss top that stops the ring turning (its slot stays at -x)
 WING_L, WING_W = 7, 10                # two grip wings on the cap (top / bottom, clear of the fold notch)
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T = 20, 10                 # leg bar
+NECK_FLAT = 3.5                       # neck underside flat (printed side down), 45 deg tangent of the 10 mm neck
+DIAMOND_WEB = 4                       # web between the leg's diamond windows
 NECK_L = 28                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
 LEG_L = 170                          # ball centre -> desk contact
 BOOT_T, BOOT_H, BOOT_FIT = 1.6, 22, 0.15   # TPU foot boot: wall, height, grip per side
-BOOT_FLAT = 0.5                       # flat on the T bar's underside: bed contact when printing
+BOOT_KEEL = 1.0                       # T bar's 45 deg keel: its flat (bed contact) sits this far below the round
 FOOT_W, FOOT_R = 70, 8                # T foot on the boot: capsule length / radius (side stability)
 ALPHAS = range(5, 115, 5)            # leg angle from the monitor plane (stepless in use)
 CAP_NM, MU, MU_LUG = 2.0, 0.3, 0.3    # hand torque on the cap wings, PETG/PETG friction (conservative)
@@ -61,17 +67,20 @@ MON_KG, MON_T = 1.0, 10
 MONITORS = {"landscape": (360, 225), "portrait": (225, 360)}
 THETA_OK = (8, 35)
 PITCH = RAMP / math.radians(LUG_W)    # mm per rad
-LUG_Y0 = BOSS_TOP - LUG_T - RAMP      # boss lug front face at its thick end
+CONE = LUG_R - BOSS_R                  # bayonet faces are 45 deg cones: rise CONE mm across the lug
+LUG_TIP = 1.2                         # boss lug, thinnest at its tip
+LUG_Y0 = BOSS_TOP - 0.3 - LUG_TIP - CONE - RAMP   # boss lug front face at the boss, lowest point
 
 
 def helix(theta_loc):
-    """Boss lug front face (= cap lug back face at first contact), theta in deg from the lug's start."""
+    """Boss lug front face at r = BOSS_R (= cap lug back face at first contact), theta in deg from the
+    lug's start; both faces rise 1 mm per mm of radius (45 deg cone)."""
     return LUG_Y0 + PITCH * math.radians(theta_loc)
 
 
 # cap lugs at first contact span [LUG_W + 10 - NOMINAL, 2 LUG_W + 10 - NOMINAL] from each boss lug start
 CAP_LUG_A0 = LUG_W + 10 - NOMINAL
-CAP_FRONT = helix(CAP_LUG_A0) - LUG_T
+CAP_FRONT = helix(CAP_LUG_A0) + (CAP_LUG_IN - BOSS_R) - LUG_T
 HUB_TOP = CAP_FRONT - 1.2
 
 
@@ -92,13 +101,16 @@ def P(r, y, deg):
 
 
 def sector(r0, r1, a0, a1, ylo, yhi, n=24, name="lug"):
-    """Annular sector around +y whose front/back faces follow ylo(deg), yhi(deg)."""
+    """Annular sector around +y whose front/back faces follow ylo(deg), yhi(deg); a face function may
+    return (y at r0, y at r1) for a conical face."""
     bm = bmesh.new()
     rows = []
+    two = lambda v: v if isinstance(v, tuple) else (v, v)
     for k in range(n + 1):
         d = a0 + (a1 - a0) * k / n
-        rows.append([bm.verts.new(P(r0, ylo(d), d)), bm.verts.new(P(r1, ylo(d), d)),
-                     bm.verts.new(P(r1, yhi(d), d)), bm.verts.new(P(r0, yhi(d), d))])
+        (l0, l1), (h0, h1) = two(ylo(d)), two(yhi(d))
+        rows.append([bm.verts.new(P(r0, l0, d)), bm.verts.new(P(r1, l1, d)),
+                     bm.verts.new(P(r1, h1, d)), bm.verts.new(P(r0, h0, d))])
     for k in range(n):
         A, B = rows[k], rows[k + 1]
         for i in range(4):
@@ -151,8 +163,10 @@ def make_plate():
     union(body, cyl(2 * BOSS_R, BOSS_TOP - HUB_TOP + 0.5, (0, (HUB_TOP - 0.5 + BOSS_TOP) / 2, 0), "y"))
     for k in range(LUGS):
         a0 = 360 * k / LUGS + LUG_PHASE
-        union(body, sector(BOSS_R - 0.5, LUG_R, a0, a0 + LUG_W,
-                           lambda d, a0=a0: helix(d - a0), lambda d: BOSS_TOP - 0.3))
+        union(body, sector(BOSS_R - 0.5, LUG_R, a0, a0 + LUG_W,             # front face: 45 deg cone, prints
+                           lambda d, a0=a0: (helix(d - a0) - 0.5, helix(d - a0) + CONE),   # without support
+                           lambda d: BOSS_TOP - 0.3))
+    union(body, box2(BALL_R + 0.6, KEY_X1, BOSS_TOP - 0.5, RING_Y + KEY_H, -KEY_W / 2, KEY_W / 2, "key"))  # ring key at +x
     for s in (37.5, 50):
         for i in (-1, 1):
             for j in (-1, 1):
@@ -163,9 +177,18 @@ def make_plate():
     return heal(body)
 
 
+def ring_cone(off, r0, depth=0.0, name="rc"):
+    """Solid under the 45 deg cone y = RING_Y + off + (RING_R - r), r <= r0 (the ring's outside / the
+    cap's ceiling), with a vertical side `depth` deep at r0."""
+    yc = lambda r: RING_Y + off + RING_R - r
+    pts = [P(r, yc(r), 360 * (k + 0.5) / 72) for r in (r0, 4) for k in range(72)]
+    if depth: pts += [P(r0, yc(r0) - depth, 360 * (k + 0.5) / 72) for k in range(72)]
+    return hull(pts, name)
+
+
 def make_cap():
-    """Twist-lock cap in its first-contact pose: back half of the socket, skirt with 3 inward lugs."""
-    y_floor = BOSS_TOP + CAP_GAP
+    """Twist-lock cap in its first-contact pose: skirt with 3 inward lugs, 45 deg ceiling that presses
+    the socket ring, opening for the leg. Prints lugs down: every overhang is 45 deg."""
     cap = cyl(2 * CAP_R, CAP_BACK - CAP_FRONT, (0, (CAP_FRONT + CAP_BACK) / 2, 0), "y", name="cap")
     for sz in (-1, 1):                                               # grip wings top / bottom (clear of the slot)
         pts = [(x, y, sz * (CAP_R - 6)) for y in (CAP_FRONT, CAP_BACK) for x in (-WING_W / 2, WING_W / 2)]
@@ -173,21 +196,31 @@ def make_cap():
                  sz * (CAP_R + WING_L - WING_W / 2) + WING_W / 2 * math.cos(2 * math.pi * k / 24))
                 for k in range(24) for y in (CAP_FRONT, CAP_BACK)]
         union(cap, hull(pts, "wing"))
-    cut(cap, cyl(2 * SKIRT_IN, 2 * (y_floor - CAP_FRONT), (0, CAP_FRONT, 0), "y"))   # skirt bore up to the floor
-    rise = SKIRT_IN - CHAMFER_IN                                      # 45 deg chamfer on the outer part of the floor:
-    ch = hull([P(SKIRT_IN + 0.5, y_floor - 0.3, 360 * (k + 0.5) / 72) for k in range(72)] +  # printed skirt-down, the floor
-              [P(CHAMFER_IN, y_floor + rise, 360 * (k + 0.5) / 72) for k in range(72)], "ch")  # is a ceiling; leaves a 2.6 mm
-    cut(ch, cyl(2 * CHAMFER_IN, 4 * rise, (0, y_floor, 0), "y", seg=72))  # flat overhang instead of 8 mm
-    cut(cap, ch)
+    y_bore = RING_Y + RING_GAP + RING_R - SKIRT_IN + 0.3               # just into the ceiling cone
+    cut(cap, cyl(2 * SKIRT_IN, 2 * (y_bore - CAP_FRONT), (0, CAP_FRONT, 0), "y", seg=90))   # skirt bore
+    cut(cap, ring_cone(RING_GAP, SKIRT_IN))                                    # 45 deg ceiling over the ring
     for k in range(LUGS):
         a0 = 360 * k / LUGS + LUG_PHASE + CAP_LUG_A0
-        union(cap, sector(CAP_LUG_IN, SKIRT_IN + 0.5, a0, a0 + LUG_W,
-                          lambda d: CAP_FRONT, lambda d, a0=a0: helix(d - a0 + CAP_LUG_A0)))
-    cut(cap, sphere(BALL_R + SOCK_CLR, (0, BALL_Y, 0)))             # back socket
-    cut(cap, cyl(2 * (BALL_R + 0.4), 2 * (y_floor + 1 - BALL_Y) + 0.01, (0, BALL_Y, 0), "y"))  # relief at the equator
+        r1 = SKIRT_IN + 0.5
+        union(cap, sector(CAP_LUG_IN, r1, a0, a0 + LUG_W, lambda d: CAP_FRONT - 1,
+                          lambda d, a0=a0: (helix(d - a0 + CAP_LUG_A0) + CAP_LUG_IN - BOSS_R,
+                                            helix(d - a0 + CAP_LUG_A0) + r1 - BOSS_R)))
+    cut(cap, box2(-60, 60, CAP_FRONT - 5, CAP_FRONT, -60, 60))         # lugs flush with the front face
     cut(cap, cone_y(BALL_Y, OPEN, CAP_BACK - BALL_Y + 5))            # leg opening
     cut(cap, xform(fold_notch(CAP_NOTCH_W), ROT_Y(-SLOT_MID)))       # slot, lines up around SLOT_MID
     return heal(cap)
+
+
+def make_ring():
+    """Socket ring (back half of the socket): flat bottom on the ball's equator, 45 deg cone outside,
+    split at -x for the folded leg, notch over the boss key. Prints flat side down."""
+    ring = ring_cone(0, RING_R, name="ring")                          # flat bottom at RING_Y
+    cut(ring, sphere(BALL_R + SOCK_CLR, (0, BALL_Y, 0)))
+    cut(ring, cone_y(BALL_Y, OPEN, 30))                              # leg opening
+    cut(ring, fold_notch(FOLD_NOTCH_W + 1))                          # split: the folded leg passes here
+    cut(ring, box2(BALL_R - 1, KEY_X1 + 0.5, RING_Y - 1, RING_Y + KEY_H + 0.6,
+                   -KEY_W / 2 - 0.3, KEY_W / 2 + 0.3))               # key slot (5 mm bridge)
+    return heal(ring)
 
 
 def make_leg():
@@ -196,6 +229,8 @@ def make_leg():
     fz = -(LEG_L - FOOT_R)
     leg = sphere(BALL_R, (0, 0, 0), "leg")
     union(leg, cyl(NECK_D, NECK_L, (0, 0, -NECK_L / 2), "z"))
+    zb = -math.sqrt(BALL_R ** 2 - NECK_FLAT ** 2)                    # neck underside when printed: flat at 45 deg
+    cut(leg, box2(-w, -NECK_FLAT, -w, w, -NECK_L, zb))               # tangent -> a clean 14 mm bridge
     pts = [(NECK_D / 2 * math.cos(2 * math.pi * k / 32), NECK_D / 2 * math.sin(2 * math.pi * k / 32), -NECK_L)
            for k in range(32)]
     tl = (w - NECK_D) / 2                                            # 45 deg taper: prints without support
@@ -203,7 +238,12 @@ def make_leg():
     union(leg, hull(pts, "taper"))
     union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - tl))
     union(leg, cyl(t, w - 0.01, (0, 0, fz), "x"))
-    cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 32), -(NECK_L + 20)))   # lightening slot, solid where the boot sits
+    hw = w / 2 - 4.5                                                 # lightening: diamond windows, their tops are
+    z = -(NECK_L + 20 + hw)                                          # 45 deg when printed on the side
+    while z - hw > -(LEG_L - 32):
+        cut(leg, hull([(0, y, z + hw) for y in (-t, t)] + [(0, y, z - hw) for y in (-t, t)] +
+                      [(x, y, z) for x in (-hw, hw) for y in (-t, t)], "win"))
+        z -= 2 * hw + DIAMOND_WEB
     cut(leg, box2(-BALL_R - 5, -w / 2, -BALL_R - 5, BALL_R + 5, -BALL_R - 5, BALL_R + 5))  # ball flat = the bar's side:
     return heal(leg)                                                 # leg prints on that side with no support
 
@@ -215,15 +255,16 @@ def make_boot():
     top = fz + BOOT_H - t / 2
     boot = box2(-w / 2 - b, w / 2 + b, -t / 2 - b, t / 2 + b, fz, top, "boot")
     union(boot, cyl(t + 2 * b, w + 2 * b, (0, 0, fz), "x"))
-    cx = FOOT_W / 2 - FOOT_R                                         # T bar: capsule across the leg
-    pts = [(sx * cx + FOOT_R * math.sin(p) * math.cos(q), FOOT_R * math.sin(p) * math.sin(q), fz + FOOT_R * math.cos(p))
-           for sx in (-1, 1) for p in [math.pi * i / 16 for i in range(17)] for q in [2 * math.pi * j / 32 for j in range(32)]]
+    k = FOOT_R + BOOT_KEEL                                           # T bar across the leg: round bar with a
+    c = math.sqrt(2) * FOOT_R - k                                    # 45 deg keel down to a flat (teardrop):
+    pts = [(sx * FOOT_W / 2, FOOT_R * math.cos(q), fz + FOOT_R * math.sin(q))   # prints keel down, no overhang
+           for sx in (-1, 1) for q in [2 * math.pi * j / 48 for j in range(48)]]
+    pts += [(sx * FOOT_W / 2, sy * c, fz - k) for sx in (-1, 1) for sy in (-1, 1)]
     union(boot, hull(pts, "tbar"))
     g = BOOT_FIT
     cut(boot, box2(-w / 2 + g, w / 2 - g, -t / 2 + g, t / 2 - g, fz, top + 1))
     cut(boot, cyl(t - 2 * g, w - 2 * g, (0, 0, fz), "x"))
-    cut(boot, box2(-FOOT_W, FOOT_W, -FOOT_R - 1, FOOT_R + 1, fz - FOOT_R - 1, fz - FOOT_R + BOOT_FLAT))  # flat to print on;
-    return heal(boot)                                                # the desk touches 21..60 deg away from it
+    return heal(boot)
 
 
 def make_foot():
@@ -254,6 +295,7 @@ def place(parts, alpha, orient):
         "monitor": xform(box2(-w / 2, w / 2, -MON_T, 0, 0, hgt), W),
         "plate": dup(parts["plate"], mount),
         "cap": dup(parts["cap"], mount),
+        "ring": dup(parts["ring"], mount),
         "leg": dup(parts["leg"], axis @ ROT_X(alpha)),
         "boot": dup(parts["boot"], axis @ ROT_X(alpha)),
         "foot": dup(parts["foot"], axis @ ROT_X(alpha) @ T((0, 0, -(LEG_L - FOOT_R)))),
@@ -289,14 +331,14 @@ def analyse(parts):
             lim = SLOT_USE if orient == "portrait" and alpha < 90 else MAX_OFF    # portrait: leg may sit in the slot
             if abs(90 - alpha) > lim or not (THETA_OK[0] <= th <= THETA_OK[1]):
                 clear(mv.values()); continue
-            hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("plate", "cap", "monitor")}
+            hits = {k: round(overlap(mv["leg"], mv[k]), 1) for k in ("plate", "cap", "ring", "monitor")}
             if max(hits.values()) > 1.0:
                 print(f"{orient:9s} leg {alpha:3d} deg -> blocked {hits}")
                 clear(mv.values()); continue
             foot = min(v.co.z for v in mv["foot"].data.vertices)
             mon_low = min(v.co.z for v in mv["monitor"].data.vertices)
             items = [(MON_KG, mass_props(mv["monitor"])[1])]
-            for k in ("plate", "cap", "leg", "boot"):
+            for k in ("plate", "cap", "ring", "leg", "boot"):
                 v, c = mass_props(mv[k]); items.append((v * bs.DENSITY * bs.FILL, c))
             M = sum(m for m, _ in items)
             com = sum((c * m for m, c in items), Vector()) / M
@@ -321,9 +363,11 @@ def analyse(parts):
 
     worst = max(g[3] for g in good)
     # ball between two sockets: every contact point slides at lever BALL_R, and each socket carries
-    # at least the axial preload F -> hold >= 2 MU F R. Cap torque = lug friction + helix lead + cap/ball drag.
+    # at least the axial preload F -> hold >= 2 MU F R. Cap torque = lug friction + helix lead + the
+    # cap's ceiling sliding on the (keyed) ring; both are 45 deg cones: normal force = F * sqrt(2).
     r_lug = (CAP_LUG_IN + LUG_R) / 2 / 1000
-    per_N = r_lug * (MU_LUG + PITCH / (r_lug * 1000)) + MU * BALL_R / 1000
+    r_ring = (SKIRT_IN + BALL_R + 3) / 2 / 1000
+    per_N = r_lug * (MU_LUG * math.sqrt(2) + PITCH / (r_lug * 1000)) + MU * math.sqrt(2) * r_ring
     F = CAP_NM / per_N
     hold = 2 * MU * F * BALL_R / 1000
     print(f"ball clamp: {CAP_NM} N*m on the cap -> preload {F:.0f} N -> holds {hold:.2f} N*m, "
@@ -348,6 +392,7 @@ def render(parts, shots):
     cam = bpy.data.objects.new("cam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
     desk = box2(-400, 400, -400, 500, -4, 0, "desk"); desk.color = (0.75, 0.72, 0.66, 1)
     cols = {"monitor": (0.08, 0.08, 0.08, 1), "plate": (0.95, 0.55, 0.15, 1), "cap": (0.25, 0.7, 0.4, 1),
+            "ring": (0.9, 0.85, 0.3, 1),
             "leg": (0.2, 0.45, 0.8, 1), "boot": (0.8, 0.25, 0.2, 1), "foot": (0.2, 0.45, 0.8, 1)}
     for fname, alpha, orient, loc, target, ortho in shots:
         _, mv = place(parts, alpha, orient)
@@ -367,9 +412,10 @@ def render_exploded(parts):
     (it goes on from the foot end: the ball is bigger than its opening, the 20x10 bar is not)."""
     sc = bpy.context.scene
     objs = [dup(parts["plate"], Matrix.Identity(4)),
-            dup(parts["cap"], T((0, 60 + 12, 0)) @ ROT_Y(NOMINAL)),
-            dup(parts["leg"], T((0, BALL_Y + 60, 0)) @ ROT_X(90))]
-    for o, c in zip(objs, ((0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1), (0.2, 0.45, 0.8, 1))):
+            dup(parts["ring"], T((0, 30, 0))),
+            dup(parts["cap"], T((0, 75 + 12, 0)) @ ROT_Y(NOMINAL)),
+            dup(parts["leg"], T((0, BALL_Y + 75, 0)) @ ROT_X(90))]
+    for o, c in zip(objs, ((0.95, 0.55, 0.15, 1), (0.9, 0.85, 0.3, 1), (0.25, 0.7, 0.4, 1), (0.2, 0.45, 0.8, 1))):
         o.color = c; o.hide_render = False
     cam = sc.camera; cam.data.type = "PERSP"
     cam.location = (260, 150, 110)
@@ -385,9 +431,9 @@ def render_folded(parts):
     w, hgt = MONITORS["landscape"]
     W = T((0, 0, MON_T)) @ ROT_X(90)                                 # mount frame -> monitor face down on the desk
     objs = [xform(box2(-w / 2, w / 2, -MON_T, 0, -hgt / 2, hgt / 2), W),
-            dup(parts["plate"], W), dup(parts["cap"], W),
+            dup(parts["plate"], W), dup(parts["cap"], W), dup(parts["ring"], W),
             dup(parts["leg"], W @ fold_pose(FOLD_OFF)), dup(parts["boot"], W @ fold_pose(FOLD_OFF))]
-    for o, c in zip(objs, ((0.08, 0.08, 0.08, 1), (0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1),
+    for o, c in zip(objs, ((0.08, 0.08, 0.08, 1), (0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1), (0.9, 0.85, 0.3, 1),
                            (0.2, 0.45, 0.8, 1), (0.8, 0.25, 0.2, 1))):
         o.color = c; o.hide_render = False
     for o in sc.objects:
@@ -401,34 +447,39 @@ def render_folded(parts):
 
 
 def joint_report(parts):
-    """Bayonet fit: the cap passes the boss lugs when inserted, touches the ball at NOMINAL deg, and
-    the cap floor / skirt never bottom out over the rest of the ramp."""
-    plate, cap, leg = parts["plate"], parts["cap"], parts["leg"]
+    """Bayonet fit: the cap passes the boss lugs when inserted, its ceiling meets the ring at first
+    contact (ring on the ball), and nothing bottoms out over the rest of the ramp."""
+    plate, cap, ring, leg = parts["plate"], parts["cap"], parts["ring"], parts["leg"]
     ball = dup(leg, T((0, BALL_Y, 0)) @ ROT_X(90))
     print(f"socket: ball R{BALL_R}, centre {BALL_Y} mm behind the monitor, front skin {SKIN} mm; "
-          f"cap opening {OPEN:.1f} deg (leg up to {MAX_OFF} deg off the plate normal, any direction); "
-          f"ball held {BALL_R - BALL_R * math.sin(math.radians(OPEN)):.2f} mm past the cap lip")
+          f"opening {OPEN:.1f} deg (leg up to {MAX_OFF} deg off the plate normal, any direction); "
+          f"ball held {BALL_R - BALL_R * math.sin(math.radians(OPEN)):.2f} mm past the ring's lip")
+    print(f"ring: overlap ball {overlap(ring, ball):.2f} mm3, plate {overlap(ring, plate):.2f} mm3")
     full = CAP_LUG_A0                                                # deg from first contact to full lug overlap
     drop = PITCH * math.radians(full)
-    for name, m in (("insert", ROT_Y(NOMINAL)), ("first contact", Matrix.Identity(4)),
-                    ("end of ramp", T((0, -drop, 0)) @ ROT_Y(-full))):
+    e = T((0, -0.02, 0))                                             # lug faces touch: 0.02 mm loose, else the
+    for name, m in (("insert", ROT_Y(NOMINAL)), ("first contact", e),            # boolean sees a sheet
+                    ("end of ramp", e @ T((0, -drop, 0)) @ ROT_Y(-full))):
         c = dup(cap, m)
-        print(f"cap at {name:13s}: overlap plate {overlap(c, plate):.2f} mm3, ball {overlap(c, ball):.2f} mm3")
+        print(f"cap at {name:13s}: overlap plate {overlap(c, plate):.2f} mm3, ring {overlap(c, ring):.2f} mm3, "
+              f"ball {overlap(c, ball):.2f} mm3")
         clear([c])
     print(f"bayonet: {LUGS} lugs x {LUG_W} deg, gaps {360 / LUGS - LUG_W:.0f} deg; push in, turn clockwise "
-          f"(seen from the back) {NOMINAL} deg to touch the ball, up to {full} deg more = {drop:.1f} mm extra "
-          f"travel for print tolerance; floor gap {CAP_GAP} mm, skirt gap {CAP_FRONT - HUB_TOP:.1f} mm")
+          f"(seen from the back) {NOMINAL} deg to press the ring, up to {full} deg more = {drop:.1f} mm extra "
+          f"travel for print tolerance; skirt gap {CAP_FRONT - HUB_TOP:.1f} mm")
     print(f"plate overlap with ball: {overlap(plate, ball):.2f} mm3")
     fl = [dup(leg, fold_pose(FOLD_OFF)), dup(parts["boot"], fold_pose(FOLD_OFF))]
     vs = [v.co for o in fl for v in o.data.vertices]
     lp = overlap(fl[0], plate) + overlap(fl[1], plate)
+    lr = overlap(fl[0], ring)
     win = []
     for a in range(-20, 31, 2):                                      # cap angle from first contact (+ = looser)
         c = dup(cap, T((0, PITCH * math.radians(a), 0)) @ ROT_Y(a))
         if overlap(fl[0], c) < 1: win.append(a)
         clear([c])
-    print(f"folded {FOLD_OFF} deg toward -x: leg/boot overlap plate {lp:.2f} mm3; cap notch lines up from "
-          f"{min(win):+d} to {max(win):+d} deg around first contact (lugs stay engaged from -{full} to +{NOMINAL - 10})")
+    print(f"folded {FOLD_OFF} deg toward -x: leg/boot overlap plate {lp:.2f} mm3, ring {lr:.2f} mm3; cap notch "
+          f"lines up from {min(win):+d} to {max(win):+d} deg around first contact (lugs stay engaged from -{full} "
+          f"to +{NOMINAL - 10})" if win else f"folded: cap notch never lines up! plate {lp:.2f} ring {lr:.2f}")
     print(f"folded: reaches {max(-v.x for v in vs):.1f} mm toward the short edge (half width "
           f"{MONITORS['landscape'][0] / 2}), {max(abs(v.z) for v in vs):.0f} mm up/down, "
           f"{max(v.y for v in vs):.0f} mm behind the monitor")
@@ -436,20 +487,36 @@ def joint_report(parts):
     clear([ball])
 
 
+def overhangs(ob):
+    """Print check above the bed: down-facing area tipped more than 46 deg from vertical (overhang),
+    and flat ceilings (bridges, within 5 deg of horizontal), mm2 each."""
+    bm = bmesh.new(); bm.from_mesh(ob.data); bm.normal_update()
+    over = flat = 0.0
+    for f in bm.faces:
+        if f.calc_center_median().z < 0.05 or f.normal.z >= 0: continue
+        tilt = 90 - math.degrees(math.acos(-f.normal.z))             # 90 = flat ceiling, 0 = vertical wall
+        if tilt > 85: flat += f.calc_area()
+        elif tilt > 46: over += f.calc_area()
+    bm.free(); return over, flat
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    parts = {"plate": make_plate(), "cap": make_cap(), "leg": make_leg(), "boot": make_boot(),
+    parts = {"plate": make_plate(), "cap": make_cap(), "ring": make_ring(), "leg": make_leg(), "boot": make_boot(),
              "foot": make_foot()}
     print("\n=== print parts ===")
     for k, name, rot in (("plate", "1_vesa_plate", ROT_X(90)), ("cap", "2_cap", ROT_X(90)),
-                         ("leg", "3_leg", ROT_Y(-90)), ("boot", "4_foot_boot_TPU", Matrix.Identity(4))):
+                         ("ring", "3_socket_ring", ROT_X(90)),
+                         ("leg", "4_leg", ROT_Y(-90)), ("boot", "5_foot_boot_TPU", Matrix.Identity(4))):
         b = bs.drop_to_bed(dup(parts[k], rot))                       # print pose: flat side down,
         vs = [v.co for v in b.data.vertices]                         # centred on the bed origin
         xform(b, T((-(min(v.x for v in vs) + max(v.x for v in vs)) / 2, -(min(v.y for v in vs) + max(v.y for v in vs)) / 2, 0)))
         bm = bmesh.new(); bm.from_mesh(b.data)
         bed = sum(f.calc_area() for f in bm.faces if all(v.co.z < 0.02 for v in f.verts)); bm.free()
+        ov = overhangs(b)
         bs.export(b, name); clear([b])
-        print(f"   bed contact {bed:.0f} mm2")
+        print(f"   bed contact {bed:.0f} mm2; above the bed: overhang past 45 deg {ov[0]:.0f} mm2, "
+              f"flat bridges {ov[1]:.0f} mm2")
         print(f"   ~{mass_props(parts[k])[0] * bs.DENSITY * bs.FILL * 1000:.0f} g")
     joint_report(parts)
     for o in parts.values(): o.hide_render = True
