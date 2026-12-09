@@ -6,7 +6,7 @@ preview renders, a collision check and a tip-over analysis.
 
 | Variant | Folder | What it is |
 |---|---|---|
-| **Simple** (recommended) | [`simple/`](simple/) | 4 printed parts, no screws or glue besides the 4 VESA screws: VESA X plate with a square hub (front half of a ball socket), a twist-lock cap (3 ramped bayonet lugs, back half), a leg ending in a 30 mm ball (150 mm, landscape-first) and a slip-on TPU foot. One joint does stepless tilt and 360° rotation; turn the cap to clamp. ~63 g. |
+| **Simple** (recommended) | [`simple/`](simple/) | 4 printed parts, no screws or glue besides the 4 VESA screws: VESA X plate with a square hub (front half of a ball socket), a twist-lock cap (3 ramped bayonet lugs, back half), a leg ending in a 30 mm ball (150 mm, landscape-first) and a slip-on TPU foot. One joint does stepless tilt and 360° rotation; turn the cap to clamp; a fold notch lets the leg lie almost flat for storage. ~64 g. |
 | Kickstand | [`kickstand/`](kickstand/) | Base-less: the monitor's bottom edge rests on the desk, one leg props it up. 5° tilt steps (72-tooth Hirth lock), free rotation. 5 parts, ~79 g. |
 | Base stand | [`base/`](base/) | Weighted base + upright, 10° tilt steps, 0/90/180/270° rotation detents. |
 | Compact | [`compact/`](compact/) | 2-part socket version (fixed angles). Kept for reference. |

@@ -30,17 +30,20 @@ MAX_OFF = 48                          # max leg angle off the plate normal (any 
 OPEN = MAX_OFF + math.degrees(math.asin(NECK_D / 2 / BALL_R)) + 1   # cap opening half-angle
 HUB_W, HUB_R = 56, 10                 # square hub (rounded corners)
 BOSS_R, LUG_R = 20, 23                # boss core radius / boss lug tip radius
-SKIRT_IN, CAP_R = 23.4, 27            # cap skirt inner / outer radius
+SKIRT_IN, CAP_R = 23.4, 28            # cap skirt inner / outer radius
 CAP_LUG_IN = 20.4                     # cap lug tip radius
 BOSS_TOP = BALL_Y - 1                 # front socket ends here (86 deg past the front pole)
 LUGS, LUG_W = 3, 50                   # bayonet lugs and their width (deg); gaps 70 deg
-LUG_PHASE = 7                         # keeps lug ends off the boss cylinder's vertices
+LUG_PHASE = 95                        # puts a lug gap at -x (fold notch); lug ends miss the boss vertices
+FOLD_OFF = 85                         # folded leg: deg off the plate normal, lies toward -x (short edge)
+FOLD_NOTCH_W = 11                     # notch in the boss for the neck (fixed)
+CAP_NOTCH_W = 18                      # notch in the cap: wider, so it lines up over a range of cap angles
 RAMP = 2.0                            # axial travel over one lug width (helix, self-locking)
 LUG_T = 2.5                           # thinnest lug section
 NOMINAL = 40                          # deg from insertion to first contact with the ball
 CAP_BACK = BALL_Y + 8                 # cap back face
 CAP_GAP = 1.0                         # cap floor above the boss top at first contact
-WING_L, WING_W = 7, 10                # two grip wings on the cap
+WING_L, WING_W = 7, 10                # two grip wings on the cap (top / bottom, clear of the fold notch)
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T = 20, 10                 # leg bar
 NECK_L = 26                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
@@ -112,6 +115,22 @@ def cone_y(apex_y, half_deg, length, name="cone"):
     return hull(pts, name)
 
 
+def fold_pose(off):
+    """Leg pose (from the ball centre) tipped `off` deg from the plate normal toward -x, flat side down."""
+    return T((0, BALL_Y, 0)) @ ROT_Y(90) @ ROT_X(90 - off)
+
+
+def fold_notch(width, length=45):
+    """Volume swept by a neck of `width` between the normal cone (MAX_OFF) and the fold angle."""
+    pts = []
+    for off in (MAX_OFF - 5, FOLD_OFF + 1):
+        m = fold_pose(off)
+        for zz in (0, -length):
+            pts += [m @ Vector((width / 2 * math.cos(2 * math.pi * k / 32), width / 2 * math.sin(2 * math.pi * k / 32), zz))
+                    for k in range(32)]
+    return hull([tuple(p) for p in pts], "notch")
+
+
 def make_plate():
     """VESA X plate + square hub: front half of the socket and a boss with 3 ramped bayonet lugs."""
     body = rbox(HUB_W, HUB_W, HUB_TOP, HUB_R, (0, 0, HUB_TOP / 2), name="plate")
@@ -134,6 +153,7 @@ def make_plate():
                 cut(body, cyl(4.5, 30, (i * s, 0, j * s), "y"))
                 cut(body, cyl(8.5, 4, (i * s, ARM_T, j * s), "y"))   # M4 head counterbore 2 mm (back)
     cut(body, sphere(BALL_R + SOCK_CLR, (0, BALL_Y, 0)))            # front socket
+    cut(body, fold_notch(FOLD_NOTCH_W))                              # fold notch for the neck
     return heal(body)
 
 
@@ -141,10 +161,11 @@ def make_cap():
     """Twist-lock cap in its first-contact pose: back half of the socket, skirt with 3 inward lugs."""
     y_floor = BOSS_TOP + CAP_GAP
     cap = cyl(2 * CAP_R, CAP_BACK - CAP_FRONT, (0, (CAP_FRONT + CAP_BACK) / 2, 0), "y", name="cap")
-    for sx in (-1, 1):                                               # grip wings left / right
-        pts = [(sx * (CAP_R - 2), y, z) for y in (CAP_FRONT, CAP_BACK) for z in (-WING_W / 2, WING_W / 2)]
-        pts += [(sx * (CAP_R + WING_L - WING_W / 2) + WING_W / 2 * math.cos(2 * math.pi * k / 24), y,
-                 WING_W / 2 * math.sin(2 * math.pi * k / 24)) for k in range(24) for y in (CAP_FRONT, CAP_BACK)]
+    for sz in (-1, 1):                                               # grip wings top / bottom
+        pts = [(x, y, sz * (CAP_R - 6)) for y in (CAP_FRONT, CAP_BACK) for x in (-WING_W / 2, WING_W / 2)]
+        pts += [(WING_W / 2 * math.sin(2 * math.pi * k / 24), y,
+                 sz * (CAP_R + WING_L - WING_W / 2) + WING_W / 2 * math.cos(2 * math.pi * k / 24))
+                for k in range(24) for y in (CAP_FRONT, CAP_BACK)]
         union(cap, hull(pts, "wing"))
     cut(cap, cyl(2 * SKIRT_IN, 2 * (y_floor - CAP_FRONT), (0, CAP_FRONT, 0), "y"))   # skirt bore up to the floor
     for k in range(LUGS):
@@ -154,6 +175,7 @@ def make_cap():
     cut(cap, sphere(BALL_R + SOCK_CLR, (0, BALL_Y, 0)))             # back socket
     cut(cap, cyl(2 * (BALL_R + 0.4), 2 * (y_floor + 1 - BALL_Y) + 0.01, (0, BALL_Y, 0), "y"))  # relief at the equator
     cut(cap, cone_y(BALL_Y, OPEN, CAP_BACK - BALL_Y + 5))            # leg opening
+    cut(cap, fold_notch(CAP_NOTCH_W))                                # fold notch (lines up near first contact)
     return heal(cap)
 
 
@@ -337,6 +359,27 @@ def render_exploded(parts):
     clear(objs)
 
 
+def render_folded(parts):
+    """Monitor lying face down, leg folded flat toward the short edge."""
+    sc = bpy.context.scene
+    w, hgt = MONITORS["landscape"]
+    W = T((0, 0, MON_T)) @ ROT_X(90)                                 # mount frame -> monitor face down on the desk
+    objs = [xform(box2(-w / 2, w / 2, -MON_T, 0, -hgt / 2, hgt / 2), W),
+            dup(parts["plate"], W), dup(parts["cap"], W),
+            dup(parts["leg"], W @ fold_pose(FOLD_OFF)), dup(parts["boot"], W @ fold_pose(FOLD_OFF))]
+    for o, c in zip(objs, ((0.08, 0.08, 0.08, 1), (0.95, 0.55, 0.15, 1), (0.25, 0.7, 0.4, 1),
+                           (0.2, 0.45, 0.8, 1), (0.8, 0.25, 0.2, 1))):
+        o.color = c; o.hide_render = False
+    for o in sc.objects:
+        if o.name.startswith("desk"): o.hide_render = False
+    cam = sc.camera; cam.data.type = "PERSP"
+    cam.location = (150, -380, 330)
+    cam.rotation_euler = (Vector((-30, 0, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    sc.render.filepath = os.path.join(OUT, "preview_folded.png")
+    bpy.ops.render.render(write_still=True)
+    clear(objs)
+
+
 def joint_report(parts):
     """Bayonet fit: the cap passes the boss lugs when inserted, touches the ball at NOMINAL deg, and
     the cap floor / skirt never bottom out over the rest of the ramp."""
@@ -356,6 +399,19 @@ def joint_report(parts):
           f"(seen from the back) {NOMINAL} deg to touch the ball, up to {full} deg more = {drop:.1f} mm extra "
           f"travel for print tolerance; floor gap {CAP_GAP} mm, skirt gap {CAP_FRONT - HUB_TOP:.1f} mm")
     print(f"plate overlap with ball: {overlap(plate, ball):.2f} mm3")
+    fl = [dup(leg, fold_pose(FOLD_OFF)), dup(parts["boot"], fold_pose(FOLD_OFF))]
+    vs = [v.co for o in fl for v in o.data.vertices]
+    lp = overlap(fl[0], plate) + overlap(fl[1], plate)
+    win = []
+    for a in range(-20, 31, 2):                                      # cap angle from first contact (+ = looser)
+        c = dup(cap, T((0, PITCH * math.radians(a), 0)) @ ROT_Y(a))
+        if overlap(fl[0], c) < 1: win.append(a)
+        clear([c])
+    print(f"folded {FOLD_OFF} deg toward -x: leg/boot overlap plate {lp:.2f} mm3; cap notch lines up from "
+          f"{min(win):+d} to {max(win):+d} deg around first contact (lugs stay engaged from -{full} to +{NOMINAL - 10})")
+    print(f"folded: reaches {max(-v.x for v in vs):.0f} mm toward the short edge (half width 180), "
+          f"{max(abs(v.z) for v in vs):.0f} mm up/down, {max(v.y for v in vs):.0f} mm behind the monitor")
+    clear(fl)
     clear([ball])
 
 
@@ -384,6 +440,7 @@ def main():
     for o in bpy.context.scene.objects:
         if o.name.startswith("desk"): o.hide_render = True
     render_exploded(parts)
+    render_folded(parts)
 
 
 if __name__ == "__main__":
