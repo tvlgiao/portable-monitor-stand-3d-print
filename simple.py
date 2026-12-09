@@ -45,11 +45,12 @@ RAMP = 2.0                            # axial travel over one lug width (helix, 
 LUG_T = 2.5                           # thinnest lug section
 NOMINAL = 40                          # deg from insertion to first contact with the ball
 CAP_BACK = BALL_Y + 8                 # cap back face
+CHAMFER_IN = 18                       # inner edge of the cap floor chamfer
 CAP_GAP = 1.0                         # cap floor above the boss top at first contact
 WING_L, WING_W = 7, 10                # two grip wings on the cap (top / bottom, clear of the fold notch)
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T = 20, 10                 # leg bar
-NECK_L = 26                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
+NECK_L = 28                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
 LEG_L = 170                          # ball centre -> desk contact
 BOOT_T, BOOT_H, BOOT_FIT = 1.6, 22, 0.15   # TPU foot boot: wall, height, grip per side
 FOOT_W, FOOT_R = 70, 8                # T foot on the boot: capsule length / radius (side stability)
@@ -172,6 +173,11 @@ def make_cap():
                 for k in range(24) for y in (CAP_FRONT, CAP_BACK)]
         union(cap, hull(pts, "wing"))
     cut(cap, cyl(2 * SKIRT_IN, 2 * (y_floor - CAP_FRONT), (0, CAP_FRONT, 0), "y"))   # skirt bore up to the floor
+    rise = SKIRT_IN - CHAMFER_IN                                      # 45 deg chamfer on the outer part of the floor:
+    ch = hull([P(SKIRT_IN + 0.5, y_floor - 0.3, 360 * (k + 0.5) / 72) for k in range(72)] +  # printed skirt-down, the floor
+              [P(CHAMFER_IN, y_floor + rise, 360 * (k + 0.5) / 72) for k in range(72)], "ch")  # is a ceiling; leaves a 2.6 mm
+    cut(ch, cyl(2 * CHAMFER_IN, 4 * rise, (0, y_floor, 0), "y", seg=72))  # flat overhang instead of 8 mm
+    cut(cap, ch)
     for k in range(LUGS):
         a0 = 360 * k / LUGS + LUG_PHASE + CAP_LUG_A0
         union(cap, sector(CAP_LUG_IN, SKIRT_IN + 0.5, a0, a0 + LUG_W,
@@ -191,12 +197,14 @@ def make_leg():
     union(leg, cyl(NECK_D, NECK_L, (0, 0, -NECK_L / 2), "z"))
     pts = [(NECK_D / 2 * math.cos(2 * math.pi * k / 32), NECK_D / 2 * math.sin(2 * math.pi * k / 32), -NECK_L)
            for k in range(32)]
-    pts += [(x, y, -NECK_L - 10) for x in (-w / 2, w / 2) for y in (-t / 2, t / 2)]
+    tl = (w - NECK_D) / 2                                            # 45 deg taper: prints without support
+    pts += [(x, y, -NECK_L - tl) for x in (-w / 2, w / 2) for y in (-t / 2, t / 2)]
     union(leg, hull(pts, "taper"))
-    union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - 10))
+    union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - tl))
     union(leg, cyl(t, w - 0.01, (0, 0, fz), "x"))
     cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 32), -(NECK_L + 20)))   # lightening slot, solid where the boot sits
-    return heal(leg)
+    cut(leg, box2(-BALL_R - 5, -w / 2, -BALL_R - 5, BALL_R + 5, -BALL_R - 5, BALL_R + 5))  # ball flat = the bar's side:
+    return heal(leg)                                                 # leg prints on that side with no support
 
 
 def make_boot():

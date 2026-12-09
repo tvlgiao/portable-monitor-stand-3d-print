@@ -10,13 +10,13 @@ gần sát lưng màn mà không ló ra mép. Khi dựng màn dọc, rãnh này 
 ![Các chi tiết tách rời](preview_parts.png)
 ![Chân gập để cất](preview_folded.png)
 
-## Chi tiết in (`stl/`) – tổng ~76 g nhựa
+## Chi tiết in (`stl/`) – tổng ~74 g nhựa, không chi tiết nào cần support
 
 | File | Mô tả | Nhựa* | Gợi ý in |
 |---|---|---|---|
 | `1_vesa_plate.stl` | Tấm X 113 mm, moay-ơ vuông 56×56 có ổ cầu nửa trước (cách mặt màn 2 mm) và trụ Ø40 mang 3 ngàm dốc, rãnh rộng 11 mm hướng ra cạnh ngắn; lỗ VESA 75 và 100 | ~27 g | PETG, 4 tường, infill 30 %; mặt áp màn úp xuống bàn in, không cần support (mặt dưới ngàm chìa ra 3 mm) |
-| `2_cap.stl` | Nắp Ø62 dày 15 (thành 7.6 mm), 2 tai vặn (trên/dưới), ổ cầu nửa sau, lỗ côn cho cổ chân, rãnh rộng 24 mm, 3 ngàm trong | ~18 g | PETG, **infill 100 %**; **mặt có ngàm úp xuống bàn in**, không cần support |
-| `3_leg.stl` | Chân 183 mm (170 từ tâm bi tới bàn, tính cả đế): bi Ø30, cổ Ø10, thân 20×10, 22 mm cuối đặc | ~23 g | PETG, 4 tường, infill 30 %; in nằm nghiêng, **support chỉ dưới viên bi** |
+| `2_cap.stl` | Nắp Ø62 dày 15 (thành 7.6 mm), 2 tai vặn (trên/dưới), ổ cầu nửa sau, lỗ côn cho cổ chân, rãnh rộng 24 mm, 3 ngàm trong; trần trong vát 45° | ~17 g | PETG, **infill 100 %**; **mặt có ngàm úp xuống bàn in**, không cần support (chỉ còn một gờ chìa 2.6 mm) |
+| `3_leg.stl` | Chân 182 mm (170 từ tâm bi tới bàn, tính cả đế): bi Ø30 vát phẳng một bên (cách tâm 10 mm, bằng cạnh thân), cổ Ø10, thân 20×10, 22 mm cuối đặc | ~22 g | PETG, 4 tường, infill 30 %; **in nằm nghiêng, mặt vát của bi và cạnh thân úp xuống bàn in, không cần support** (cổ chân in kiểu cầu nối ~14 mm) |
 | `4_foot_boot_TPU.stl` | Đế chữ T: ống xỏ vào đầu chân (thành 1.6 mm, bóp chặt 0.15 mm mỗi bên, không keo) + thanh ngang Ø16 dài 70 mm | ~8 g | **TPU 95A**, 100 % infill; thanh ngang nằm trên bàn in, miệng ống hướng lên |
 
 \* ước tính: 3 tường 0.4 mm + infill 25 %.
@@ -56,6 +56,9 @@ Dốc ngàm nghiêng 6°, nhỏ hơn góc ma sát của PETG (~17°), nên nắp
 
 - Va chạm: 0 ở mọi góc dùng được. Lúc lắp, ngàm nắp đi lọt qua khe (0 mm³ chồng lấn).
 - Bi lọt sâu qua mép lỗ nắp 1.05 mm mỗi bên, nên không tuột ra được khi nắp đã khoá.
+- Mặt vát của bi (để in không support) cách tâm 10 mm: thử đẩy bi ra theo mọi hướng, kể cả qua rãnh 24 mm,
+  bi vẫn bị nắp chặn. Vát sâu hơn (cách tâm 5 mm, bằng mặt dày của thân) thì bi lọt qua rãnh, nên không dùng.
+  Mặt vát nằm ở đầu trục nghiêng của khớp, chỗ ma sát gần như không góp lực giữ, nên lực giữ góc không đổi.
 - Chống trượt: màn tựa trên bàn ở 2 điểm (mép dưới màn và đầu chân). Khi khớp đã khoá thì cả cụm là một khối cứng,
   nên chỉ đứng yên thôi thì không cần ma sát ở bàn. Đầu chân chỉ trượt ra khi khớp bị xoay. Chân ngắn làm
   cánh tay đòn lên khớp nhỏ đi, nên dư lực giữ là 2.9 lần (chân 185 mm cũ: 2.6 lần). Đế TPU giữ đầu chân không trượt khi chạm, gõ hay đẩy vào màn.
