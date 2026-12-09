@@ -30,7 +30,7 @@ MAX_OFF = 48                          # max leg angle off the plate normal (any 
 OPEN = MAX_OFF + math.degrees(math.asin(NECK_D / 2 / BALL_R)) + 1   # cap opening half-angle
 HUB_W, HUB_R = 56, 10                 # square hub (rounded corners)
 BOSS_R, LUG_R = 20, 23                # boss core radius / boss lug tip radius
-SKIRT_IN, CAP_R = 23.4, 28            # cap skirt inner / outer radius
+SKIRT_IN, CAP_R = 23.4, 31            # cap skirt inner / outer radius (7.6 mm wall: carries the ball's wedge load past the slot)
 CAP_LUG_IN = 20.4                     # cap lug tip radius
 BOSS_TOP = BALL_Y - 1                 # front socket ends here (86 deg past the front pole)
 LUGS, LUG_W = 3, 50                   # bayonet lugs and their width (deg); gaps 70 deg
@@ -52,7 +52,7 @@ LEG_W, LEG_T = 20, 10                 # leg bar
 NECK_L = 26                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
 LEG_L = 170                          # ball centre -> desk contact
 BOOT_T, BOOT_H, BOOT_FIT = 1.6, 22, 0.15   # TPU foot boot: wall, height, grip per side
-FOOT_R = LEG_T / 2 + BOOT_T            # rounded foot (leg end + boot) radius
+FOOT_W, FOOT_R = 70, 8                # T foot on the boot: capsule length / radius (side stability)
 ALPHAS = range(5, 115, 5)            # leg angle from the monitor plane (stepless in use)
 CAP_NM, MU, MU_LUG = 2.0, 0.3, 0.3    # hand torque on the cap wings, PETG/PETG friction (conservative)
 MON_KG, MON_T = 1.0, 10
@@ -206,6 +206,10 @@ def make_boot():
     top = fz + BOOT_H - t / 2
     boot = box2(-w / 2 - b, w / 2 + b, -t / 2 - b, t / 2 + b, fz, top, "boot")
     union(boot, cyl(t + 2 * b, w + 2 * b, (0, 0, fz), "x"))
+    cx = FOOT_W / 2 - FOOT_R                                         # T bar: capsule across the leg
+    pts = [(sx * cx + FOOT_R * math.sin(p) * math.cos(q), FOOT_R * math.sin(p) * math.sin(q), fz + FOOT_R * math.cos(p))
+           for sx in (-1, 1) for p in [math.pi * i / 16 for i in range(17)] for q in [2 * math.pi * j / 32 for j in range(32)]]
+    union(boot, hull(pts, "tbar"))
     g = BOOT_FIT
     cut(boot, box2(-w / 2 + g, w / 2 - g, -t / 2 + g, t / 2 - g, fz, top + 1))
     cut(boot, cyl(t - 2 * g, w - 2 * g, (0, 0, fz), "x"))
@@ -213,8 +217,8 @@ def make_boot():
 
 
 def make_foot():
-    """Analysis-only stand-in for the rounded foot (leg end + boot), not exported."""
-    return cyl(2 * FOOT_R, LEG_W - 0.2, (0, 0, 0), "x", name="foot")
+    """Analysis-only stand-in for the T foot's desk contact, not exported."""
+    return cyl(2 * FOOT_R, FOOT_W - 2 * FOOT_R, (0, 0, 0), "x", name="foot")
 
 
 # ---------------- assembly ----------------
@@ -428,7 +432,7 @@ def main():
              "foot": make_foot()}
     print("\n=== print parts ===")
     for k, name, rot in (("plate", "1_vesa_plate", ROT_X(90)), ("cap", "2_cap", ROT_X(90)),
-                         ("leg", "3_leg", ROT_Y(-90)), ("boot", "4_foot_boot_TPU", ROT_X(180))):
+                         ("leg", "3_leg", ROT_Y(-90)), ("boot", "4_foot_boot_TPU", Matrix.Identity(4))):
         b = bs.drop_to_bed(dup(parts[k], rot)); bs.export(b, name); clear([b])
         print(f"   ~{mass_props(parts[k])[0] * bs.DENSITY * bs.FILL * 1000:.0f} g")
     joint_report(parts)
