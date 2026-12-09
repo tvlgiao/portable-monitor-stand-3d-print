@@ -45,13 +45,15 @@ RAMP = 2.0                            # axial travel over one lug width (helix, 
 LUG_T = 2.5                           # thinnest lug section
 NOMINAL = 40                          # deg from insertion to first contact with the ball
 CAP_BACK = BALL_Y + 8                 # cap back face
+CHAMFER_IN = 18                       # inner edge of the cap floor chamfer
 CAP_GAP = 1.0                         # cap floor above the boss top at first contact
 WING_L, WING_W = 7, 10                # two grip wings on the cap (top / bottom, clear of the fold notch)
 ARM_W, ARM_T = 13, 5                  # X arms, front flush with the monitor; VESA 75 + 100 on the diagonals
 LEG_W, LEG_T = 20, 10                 # leg bar
-NECK_L = 26                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
+NECK_L = 28                           # ball centre -> start of the 20 mm bar (clears the cap at MAX_OFF)
 LEG_L = 170                          # ball centre -> desk contact
 BOOT_T, BOOT_H, BOOT_FIT = 1.6, 22, 0.15   # TPU foot boot: wall, height, grip per side
+BOOT_FLAT = 0.5                       # flat on the T bar's underside: bed contact when printing
 FOOT_W, FOOT_R = 70, 8                # T foot on the boot: capsule length / radius (side stability)
 ALPHAS = range(5, 115, 5)            # leg angle from the monitor plane (stepless in use)
 CAP_NM, MU, MU_LUG = 2.0, 0.3, 0.3    # hand torque on the cap wings, PETG/PETG friction (conservative)
@@ -172,6 +174,11 @@ def make_cap():
                 for k in range(24) for y in (CAP_FRONT, CAP_BACK)]
         union(cap, hull(pts, "wing"))
     cut(cap, cyl(2 * SKIRT_IN, 2 * (y_floor - CAP_FRONT), (0, CAP_FRONT, 0), "y"))   # skirt bore up to the floor
+    rise = SKIRT_IN - CHAMFER_IN                                      # 45 deg chamfer on the outer part of the floor:
+    ch = hull([P(SKIRT_IN + 0.5, y_floor - 0.3, 360 * (k + 0.5) / 72) for k in range(72)] +  # printed skirt-down, the floor
+              [P(CHAMFER_IN, y_floor + rise, 360 * (k + 0.5) / 72) for k in range(72)], "ch")  # is a ceiling; leaves a 2.6 mm
+    cut(ch, cyl(2 * CHAMFER_IN, 4 * rise, (0, y_floor, 0), "y", seg=72))  # flat overhang instead of 8 mm
+    cut(cap, ch)
     for k in range(LUGS):
         a0 = 360 * k / LUGS + LUG_PHASE + CAP_LUG_A0
         union(cap, sector(CAP_LUG_IN, SKIRT_IN + 0.5, a0, a0 + LUG_W,
@@ -191,12 +198,14 @@ def make_leg():
     union(leg, cyl(NECK_D, NECK_L, (0, 0, -NECK_L / 2), "z"))
     pts = [(NECK_D / 2 * math.cos(2 * math.pi * k / 32), NECK_D / 2 * math.sin(2 * math.pi * k / 32), -NECK_L)
            for k in range(32)]
-    pts += [(x, y, -NECK_L - 10) for x in (-w / 2, w / 2) for y in (-t / 2, t / 2)]
+    tl = (w - NECK_D) / 2                                            # 45 deg taper: prints without support
+    pts += [(x, y, -NECK_L - tl) for x in (-w / 2, w / 2) for y in (-t / 2, t / 2)]
     union(leg, hull(pts, "taper"))
-    union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - 10))
+    union(leg, box2(-w / 2, w / 2, -t / 2, t / 2, fz, -NECK_L - tl))
     union(leg, cyl(t, w - 0.01, (0, 0, fz), "x"))
     cut(leg, box2(-w / 2 + 4.5, w / 2 - 4.5, -t, t, -(LEG_L - 32), -(NECK_L + 20)))   # lightening slot, solid where the boot sits
-    return heal(leg)
+    cut(leg, box2(-BALL_R - 5, -w / 2, -BALL_R - 5, BALL_R + 5, -BALL_R - 5, BALL_R + 5))  # ball flat = the bar's side:
+    return heal(leg)                                                 # leg prints on that side with no support
 
 
 def make_boot():
@@ -213,7 +222,8 @@ def make_boot():
     g = BOOT_FIT
     cut(boot, box2(-w / 2 + g, w / 2 - g, -t / 2 + g, t / 2 - g, fz, top + 1))
     cut(boot, cyl(t - 2 * g, w - 2 * g, (0, 0, fz), "x"))
-    return heal(boot)
+    cut(boot, box2(-FOOT_W, FOOT_W, -FOOT_R - 1, FOOT_R + 1, fz - FOOT_R - 1, fz - FOOT_R + BOOT_FLAT))  # flat to print on;
+    return heal(boot)                                                # the desk touches 21..60 deg away from it
 
 
 def make_foot():
@@ -433,7 +443,13 @@ def main():
     print("\n=== print parts ===")
     for k, name, rot in (("plate", "1_vesa_plate", ROT_X(90)), ("cap", "2_cap", ROT_X(90)),
                          ("leg", "3_leg", ROT_Y(-90)), ("boot", "4_foot_boot_TPU", Matrix.Identity(4))):
-        b = bs.drop_to_bed(dup(parts[k], rot)); bs.export(b, name); clear([b])
+        b = bs.drop_to_bed(dup(parts[k], rot))                       # print pose: flat side down,
+        vs = [v.co for v in b.data.vertices]                         # centred on the bed origin
+        xform(b, T((-(min(v.x for v in vs) + max(v.x for v in vs)) / 2, -(min(v.y for v in vs) + max(v.y for v in vs)) / 2, 0)))
+        bm = bmesh.new(); bm.from_mesh(b.data)
+        bed = sum(f.calc_area() for f in bm.faces if all(v.co.z < 0.02 for v in f.verts)); bm.free()
+        bs.export(b, name); clear([b])
+        print(f"   bed contact {bed:.0f} mm2")
         print(f"   ~{mass_props(parts[k])[0] * bs.DENSITY * bs.FILL * 1000:.0f} g")
     joint_report(parts)
     for o in parts.values(): o.hide_render = True
