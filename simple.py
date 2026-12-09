@@ -370,7 +370,7 @@ def render_exploded(parts):
 
 
 def render_folded(parts):
-    """Monitor lying face down, leg folded flat toward the short edge."""
+    """Monitor lying face down, leg folded toward the short edge, seen straight down (shows it stays inside)."""
     sc = bpy.context.scene
     w, hgt = MONITORS["landscape"]
     W = T((0, 0, MON_T)) @ ROT_X(90)                                 # mount frame -> monitor face down on the desk
@@ -382,9 +382,9 @@ def render_folded(parts):
         o.color = c; o.hide_render = False
     for o in sc.objects:
         if o.name.startswith("desk"): o.hide_render = False
-    cam = sc.camera; cam.data.type = "PERSP"
-    cam.location = (150, -380, 330)
-    cam.rotation_euler = (Vector((-30, 0, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    cam = sc.camera; cam.data.type = "ORTHO"; cam.data.ortho_scale = 400   # straight down: shows the outline
+    cam.location = (0, 0, 300)
+    cam.rotation_euler = (0, 0, 0)
     sc.render.filepath = os.path.join(OUT, "preview_folded.png")
     bpy.ops.render.render(write_still=True)
     clear(objs)
